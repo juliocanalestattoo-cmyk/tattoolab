@@ -1685,28 +1685,6 @@ function mmGlobalContext(){
   return {view:v};
 }
 
-// Make mmAsk use global context
-const _origAsk = mmAsk;
-mmAsk = async function(){
-  const q = $("mm-ask").value.trim(); if(!q) return;
-  const modal = $("mm-chat-modal"); if(modal && !mmChatOpen) mmToggleChat();
-  const chat = $("mm-chat");
-  chat.innerHTML += `<div style="text-align:right;color:#1a1a1a"><b>You:</b> ${esc($("mm-ask").value.trim())}</div>`;
-  $("mm-ask").value = "";
-  const thinking = `<div style="color:#666"><i>Thinking…</i></div>`; chat.innerHTML += thinking; chat.scrollTop = chat.scrollHeight;
-  try{
-    const ctx = mmGlobalContext();
-    const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question:$("mm-ask").value.trim(), context:ctx})});
-    const d = await r.json();
-    chat.querySelectorAll("div").forEach(n=>{if(n.innerHTML.includes("Thinking")) n.remove()});
-    if(d.answer) chat.innerHTML += `<div style="color:#2a5d2a"><b>AI:</b> ${esc(d.answer)}</div>`;
-    else chat.innerHTML += `<div style="color:#ac422b"><i>${esc(d.error||"No answer")}</i></div>`;
-  }catch(e){
-    chat.querySelectorAll("div").forEach(n=>{if(n.innerHTML.includes("Thinking")) n.remove()});
-    chat.innerHTML += `<div style="color:#ac422b"><i>Error: ${esc(e.message)}</i></div>`;
-  }
-  chat.scrollTop = chat.scrollHeight;
-};
 
 if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
 })();
