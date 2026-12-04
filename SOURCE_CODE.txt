@@ -1663,30 +1663,7 @@ function showLegacyImport(){if(sessionRole!=='Administrador')return;showModal('<
 function adminSessionSummary(id){const c=db.clients.find(x=>x.id===id),entry=db.sessionRecords?.[id],s=entry?.snapshot;if(!c||!s)return '';const row=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:24px;padding:12px 0;border-bottom:1px solid #e1e4d9;flex-wrap:wrap"><span style="color:#69705f">'+escHub(label)+'</span><strong>'+escHub(value??'Sin registrar')+'</strong></div>';const date=c.appointment?.date||s.scheduledDate||s.arrival||'',hours=s.hours,rate=s.rate;return '<section class="panel" id="admin-session-summary"><h2>🎨 Atención y datos guardados por el artista</h2><p><strong>'+escHub(c.name)+'</strong> · Cita: '+escHub(date||'Sin fecha')+'</p><p class="hint">La atención conserva la fecha de su cita aunque termine después de medianoche. Los datos del artista se muestran aquí sin reemplazar la reserva original.</p>'+row('Horas registradas',hours!==undefined?String(hours).replace('.',',')+' h':null)+row('Tarifa por hora registrada',rate!==undefined?money(rate):null)+row('Valor calculado por horas',hours!==undefined&&rate!==undefined?money(Number(hours)*Number(rate)):null)+row('Pago registrado',s.closed?money(s.paid||0):'Cierre pendiente · no se considera pago recibido')+row('Medio de pago',s.payment||'Sin registrar')+row('Abono disponible',s.depositRemaining!==undefined?money(s.depositRemaining):'Sin registrar')+row('Estado',s.closed?'Sesión cerrada':s.started?'Sesión iniciada':'Pendiente de iniciar')+'<h3>📝 Notas del artista</h3><p style="white-space:pre-wrap">'+escHub(s.notes||'Sin notas registradas')+'</p><details open><summary><strong>📐 Diseño y procedimiento</strong></summary>'+displaySnapshot(s.artistProcedure)+'</details><details><summary><strong>🔒 Historia y preferencias del cliente</strong></summary>'+displaySnapshot(s.professional)+'</details><details><summary><strong>🎙️ Conversaciones ('+(s.conversations||[]).length+')</strong></summary>'+displaySnapshot(s.conversations)+'</details><p class="hint">Último guardado: '+escHub(entry.actor||'Equipo')+' · '+escHub(entry.updatedAt?new Date(entry.updatedAt).toLocaleString('es-CL'):'Sin fecha')+'</p></section>'}
 
 function teamReview(id){const entry=db.sessionRecords?.[id];return '<section class="panel"><h2>📥 Cambios del cliente y del equipo</h2>'+(entry?'<p class="hint">Último guardado: '+escHub(entry.actor)+' · '+escHub(new Date(entry.updatedAt).toLocaleString('es-CL'))+'</p>'+[['Ficha del cliente',entry.snapshot.clinical],['Datos del artista',entry.snapshot.artistProcedure],['Registro privado profesional',entry.snapshot.professional],['Estado y uso del abono',entry.snapshot.depositUsageHistory],['Próxima sesión',entry.snapshot.nextSession],['Registro normativo',entry.snapshot.regulatory],['Conversaciones',entry.snapshot.conversations],['Comprobantes y pago',{depositProof:entry.snapshot.depositProof,receipt:entry.snapshot.receipt,payment:entry.snapshot.payment,paid:entry.snapshot.paid}],['Registro completo de la sesión',entry.snapshot],['Crema y cuidados',{cream:entry.snapshot.cream,sentAt:entry.snapshot.careSentAt,receivedAt:entry.snapshot.careReceivedAt}]].map(([label,v])=>'<details style="padding:12px 0;border-bottom:1px solid #e0e4d9"><summary style="cursor:pointer;font-weight:600">'+label+'</summary>'+displaySnapshot(v)+'</details>').join(''):'<p>Aún no hay cambios compartidos desde los perfiles de este panel. Los archivos de prueba anteriores conservan su almacenamiento independiente.</p>')+'</section>'}
-render=function(){// Global AI Chat initialization
-function initGlobalChat(){
-  if(document.getElementById("mm-chat-fab")) return;
-  document.body.insertAdjacentHTML("beforeend", mmAIChatHTML());
-}
-
-// Chat context per view
-function mmGlobalContext(){
-  const v = (typeof view !== "undefined") ? view : (typeof page !== "undefined") ? page : "";
-  if(v === "money-manager") return mmContext();
-  if(v === "clients"){
-    const cs = active();
-    return {view:"clients", activeClients: cs.length, pending: cs.filter(c=>pending(c).length).length, reportedCLP: cs.reduce((n,c)=>n+(c.deposit?.reportedCLP||0),0)};
-  }
-  if(v === "birthdays"){ const rows=birthdayRows(); return {view:"birthdays", upcoming: rows.filter(r=>r.days<=30).length, total: rows.length}; }
-  if(v === "agenda"){ const entries=appointmentEntries(); return {view:"agenda", appointments: entries.length}; }
-  if(v === "groups"){ return {view:"groups", groups: (db.groups||[]).length}; }
-  if(v === "backup"){ return {view:"backup", backups: (db.activity||[]).length}; }
-  if(v === "finance"){ const t=financeTotals(); return {view:"finance", incoming:t.incoming, outgoing:t.outgoing, pending:t.pending}; }
-  return {view:v};
-}
-
-
-if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
+render=function(){if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
 })();
 </script><script>(function(){
 const byClientName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es',{sensitivity:'base'});const originalActive=active;active=function(){return originalActive().sort(byClientName)};const originalFilter=filterClients;filterClients=function(){db.clients.sort(byClientName);originalFilter()};
@@ -1872,6 +1849,29 @@ function mmAIChatHTML(){return `<div id="mm-chat-modal" style="display:none;posi
 <div style="padding:12px;border-top:1px solid #eee;display:flex;gap:8px"><input id="mm-ask" placeholder="e.g. Which category cost the most?" style="flex:1;padding:8px 10px;border:1px solid #ccc;border-radius:6px;font-size:13px"><button class="btn dark" onclick="mmAsk()" style="white-space:nowrap">Ask</button></div>
 <p class="sub" style="margin:0 12px 12px;font-size:11px;color:#666">Powered by Nemotron (free). Answers from this tab\'s data.</p></div>
 <button id="mm-chat-fab" class="btn dark" onclick="mmToggleChat()" style="position:fixed;bottom:24px;right:24px;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;gap:6px;padding:10px 14px;border-radius:999px;font-size:13px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span id="mm-fab-text">Ask AI</span></button>`}
+// Global AI Chat initialization
+function initGlobalChat(){
+  if(document.getElementById("mm-chat-fab")) return;
+  document.body.insertAdjacentHTML("beforeend", mmAIChatHTML());
+}
+
+// Chat context per view
+function mmGlobalContext(){
+  const v = (typeof view !== "undefined") ? view : (typeof page !== "undefined") ? page : "";
+  if(v === "money-manager") return mmContext();
+  if(v === "clients"){
+    const cs = active();
+    return {view:"clients", activeClients: cs.length, pending: cs.filter(c=>pending(c).length).length, reportedCLP: cs.reduce((n,c)=>n+(c.deposit?.reportedCLP||0),0)};
+  }
+  if(v === "birthdays"){ const rows=birthdayRows(); return {view:"birthdays", upcoming: rows.filter(r=>r.days<=30).length, total: rows.length}; }
+  if(v === "agenda"){ const entries=appointmentEntries(); return {view:"agenda", appointments: entries.length}; }
+  if(v === "groups"){ return {view:"groups", groups: (db.groups||[]).length}; }
+  if(v === "backup"){ return {view:"backup", backups: (db.activity||[]).length}; }
+  if(v === "finance"){ const t=financeTotals(); return {view:"finance", incoming:t.incoming, outgoing:t.outgoing, pending:t.pending}; }
+  return {view:v};
+}
+
+
 async function mmAsk(){const input=$("mm-ask");if(!input){console.error("mm-ask input not found");return}const q=input.value.trim();if(!q)return;const modal=$("mm-chat-modal");if(modal&&!mmChatOpen)mmToggleChat();const chat=$("mm-chat");chat.innerHTML+=`<div style="text-align:right;color:#1a1a1a"><b>You:</b> ${esc(q)}</div>`;input.value="";const thinking=`<div style="color:#666"><i>Thinking…</i></div>`;chat.innerHTML+=thinking;chat.scrollTop=chat.scrollHeight; try{const ctx=mmGlobalContext();const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q,context:ctx})});const d=await r.json();const nodes=chat.querySelectorAll("div");for(const n of nodes){if(n.innerHTML.includes("Thinking")){n.remove();break}}if(d.answer)chat.innerHTML+=`<div style="color:#2a5d2a"><b>AI:</b> ${esc(d.answer)}</div>`;else chat.innerHTML+=`<div style="color:#ac422b"><i>${esc(d.error||"No answer")}</i></div>`;}catch(e){const nodes=chat.querySelectorAll("div");for(const n of nodes){if(n.innerHTML.includes("Thinking")){n.remove();break}}chat.innerHTML+=`<div style="color:#ac422b"><i>Error: ${esc(e.message)}</i></div>`;} chat.scrollTop=chat.scrollHeight;}function mmToggleChat(){mmChatOpen=!mmChatOpen;const modal=$("mm-chat-modal");const fab=$("mm-chat-fab");if(modal){modal.style.display=mmChatOpen?"flex":"none"}if(fab){fab.querySelector("#mm-fab-text").textContent=mmChatOpen?"Close":"Ask AI";fab.querySelector("svg").style.transform=mmChatOpen?"rotate(45deg)":"rotate(0deg)"}}
 
 function mmContext(){ensureMoneyManagerDB();const m=mmCurrentMonth;const txns=db.moneyManager.transactions.filter(t=>t.date.startsWith(m));const byCat={};txns.filter(t=>t.type==="expense").forEach(t=>{const k=t.category||"Sin categoría";byCat[k]=(byCat[k]||0)+t.amount});return {month:m,income:txns.filter(t=>t.type==="income").reduce((n,t)=>n+t.amount,0),expense:txns.filter(t=>t.type==="expense").reduce((n,t)=>n+t.amount,0),byCategory:byCat,accounts:db.moneyManager.accounts.map(a=>({name:a.name,type:a.type,balance:a.balance}))};}
