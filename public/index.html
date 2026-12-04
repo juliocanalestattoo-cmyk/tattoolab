@@ -1068,6 +1068,7 @@ function bindFinanceSuppliers(){
   drop.ondrop=event=>{event.preventDefault();void importFiles([...event.dataTransfer.files]);};
 }
 
+function financePieSlices(rows){const m=new Map();for(const {row} of rows){if(financeNet(row)>=0)continue;const k=row.category||'Sin clasificar';m.set(k,(m.get(k)||0)-financeNet(row))}return [...m].map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value)}
 function showFinance(){
   if(!financeAllowed())return;
   if(frame){frame.remove();frame=null;}
@@ -1171,7 +1172,7 @@ function showFinance(){
     ${financeTab==='suppliers'?financeSuppliers(all):financeTab==='categories'?financeCategoryDetails(all):financeTab==='settings'?financeSettings():financeTab==='operations'?financeOperations(all):financeTab==='summary'?`
       <div class="finance-card finance-split"><h2>Resumen mensual</h2><label>Mes <input type="month" id="finance-month" value="${financeMonth}"></label></div>
       <div class="finance-metrics">${metrics.map(([label,value,tone])=>`<div class="finance-card"><small>${label}</small><strong class="${tone}">${value}</strong></div>`).join('')}</div>
-      <div class="finance-insights"><section class="finance-card"><h2>Flujo del mes</h2>${[['Ingresos',incoming,'in'],['Egresos',outgoing,'out']].map(([name,value,tone])=>`<div class="finance-split"><span>${name}</span><strong class="${tone}">${money(value)}</strong></div><meter class="${tone}" aria-label="${name}" min="0" max="${Math.max(1,incoming,outgoing)}" value="${Math.max(0,value)}"></meter>`).join('')}<p class="finance-empty">Movimientos con estado bancario y cartolas conciliadas. Cada vínculo se cuenta una sola vez.</p></section><section class="finance-card"><h2>Egresos por categoría</h2>${bars||'<p class="finance-empty">Aún no hay egresos conciliados.</p>'}</section></div>
+      <div class="finance-insights"><section class="finance-card"><h2>Flujo del mes</h2>${[['Ingresos',incoming,'in'],['Egresos',outgoing,'out']].map(([name,value,tone])=>`<div class="finance-split"><span>${name}</span><strong class="${tone}">${money(value)}</strong></div><meter class="${tone}" aria-label="${name}" min="0" max="${Math.max(1,incoming,outgoing)}" value="${Math.max(0,value)}"></meter>`).join('')}<p class="finance-empty">Movimientos con estado bancario y cartolas conciliadas. Cada vínculo se cuenta una sola vez.</p></section><section class="finance-card"><h2>Egresos por categoría</h2>${bars||'<p class="finance-empty">Aún no hay egresos conciliados.</p>'}</section><section class="finance-card"><h2>Distribución de egresos del mes</h2><p class="finance-empty">Incluye movimientos pendientes, que aparecen como Sin clasificar.</p><div class="tl-pie-host" data-slices="${escHub(JSON.stringify(financePieSlices(rows)))}"></div></section></div>
       <section class="finance-card"><h2>Movimientos del mes</h2>${financeTable(rows)}</section>`:`
       <ol class="finance-steps"><li ${financePreview.length?'':'aria-current="step"'}>1. Cargar archivo</li><li ${financePreview.length&&!classified?'aria-current="step"':''}>2. Clasificar</li><li ${classified?'aria-current="step"':''}>3. Revisar dudas</li><li>4. Confirmar importación</li></ol>
       <section class="finance-card"><h2>Cargar movimientos</h2><p class="finance-empty">Excel (.xlsx), PDF con texto, TXT, ASCII y Libro Banco (.tx1). También puedes usar CSV.</p>
@@ -1810,4 +1811,5 @@ function mmEditTransaction(id){const txn=db.moneyManager.transactions.find(t=>t.
 function mmDeleteTransaction(id){if(!confirm('Delete transaction?'))return;db.moneyManager.transactions=db.moneyManager.transactions.filter(t=>t.id!==id);if(persist()){toast('Transaction deleted');render();}else toast('Failed to save')}
 const adminRenderAfterMoneyManager=render;render=function(){adminRenderAfterMoneyManager();const v=view;if(v==='money-manager-accounts')$('main').innerHTML=mmAccountsView();else if(v==='money-manager-transactions')$('main').innerHTML=mmTransactionsView();if(v==='money-manager'){const accounts=db.moneyManager.accounts;const txns=db.moneyManager.transactions.filter(t=>t.date.startsWith(mmCurrentMonth));setTimeout(()=>initCharts(...Object.values(computeChartData(accounts,txns))),0);}};
 </script>
+<script src="charts.js"></script>
 </body></html>
