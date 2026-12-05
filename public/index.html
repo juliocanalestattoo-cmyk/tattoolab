@@ -239,11 +239,11 @@ async function financeReadFile(file,account){
       let head=-1;
       for(let i=0;i<Math.min(rows.length,30);i++){
         const norms=rows[i].map(([,v])=>normalize(v));
-        const hasDate=norms.some(v=>DATE_ALIASES.includes(v));
-        const hasDesc=norms.some(v=>DESC_ALIASES.includes(v));
-        const hasAmount=norms.some(v=>AMOUNT_ALIASES.includes(v));
-        const hasCargo=norms.some(v=>CARGO_ALIASES.includes(v));
-        const hasAbono=norms.some(v=>ABONO_ALIASES.includes(v));
+        const hasDate=norms.some(v=>DATE_ALIASES.some(a=>v.includes(a)||a.includes(v)));
+        const hasDesc=norms.some(v=>DESC_ALIASES.some(a=>v.includes(a)||a.includes(v)));
+        const hasAmount=norms.some(v=>AMOUNT_ALIASES.some(a=>v.includes(a)||a.includes(v)));
+        const hasCargo=norms.some(v=>CARGO_ALIASES.some(a=>v.includes(a)||a.includes(v)));
+        const hasAbono=norms.some(v=>ABONO_ALIASES.some(a=>v.includes(a)||a.includes(v)));
         if(hasDate && hasDesc && (hasAmount || (hasCargo && hasAbono))){
           head=i; break;
         }
