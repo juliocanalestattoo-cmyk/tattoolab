@@ -220,11 +220,11 @@ async function financeReadFile(file,account){
     const xml=async path=>new DOMParser().parseFromString(await zip.file(path).async('string'),'application/xml');
     const shared=zip.file('xl/sharedStrings.xml')?[...(await xml('xl/sharedStrings.xml')).getElementsByTagNameNS('*','si')].map(si=>[...si.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')):[];
     // Alias lists for flexible column detection
-    const DATE_ALIASES=['FECHA','DATE','FEC','F'];
-    const DESC_ALIASES=['DESCRIPCION','DESCRIPCION MOVIMIENTO','GLOSA','DETALLE','DESCRIPTION','DET','CONCEPTO'];
-    const AMOUNT_ALIASES=['MONTO','AMOUNT','IMPORTE','VALOR','TOTAL'];
-    const CARGO_ALIASES=['CARGOS','CARGO','DEBITO','DEBIT','EGRESO','SALIDA'];
-    const ABONO_ALIASES=['ABONOS','ABONO','CREDITO','CREDITO','INGRESO','ENTRADA'];
+    const DATE_ALIASES=['FECHA','DATE','FEC','F','FECHA MOV','FECHA MOVIMIENTO','FECHA OPERACION'];
+    const DESC_ALIASES=['DESCRIPCION','DESCRIPCION MOVIMIENTO','GLOSA','DETALLE','DESCRIPTION','DET','CONCEPTO','DETALLE MOVIMIENTO','DETALLE OPERACION','MOVIMIENTO','CONCEPTO MOVIMIENTO'];
+    const AMOUNT_ALIASES=['MONTO','AMOUNT','IMPORTE','VALOR','TOTAL','MONTO MOVIMIENTO','IMPORTE MOVIMIENTO'];
+    const CARGO_ALIASES=['CARGOS','CARGO','DEBITO','DEBIT','EGRESO','SALIDA','CARGOS (PESOS)','CARGO (PESOS)','CARGO PESOS','CARGOS PESOS','DEBITOS','DEBITO (PESOS)'];
+    const ABONO_ALIASES=['ABONOS','ABONO','CREDITO','CREDITO','INGRESO','ENTRADA','ABONOS (PESOS)','ABONO (PESOS)','ABONO PESOS','ABONOS PESOS','CREDITOS','CREDITO (PESOS)'];
     const REF_ALIASES=['REFERENCIA','REF','N° MOVIMIENTO','N MOVIMIENTO','NUMERO','NÚMERO','ID','DOCUMENTO'];
     const SALDO_ALIASES=['SALDO','BALANCE'];
     const IGNORE_ALIASES=['SALDO INICIAL','SALDO FINAL','SALDO INICIAL','SALDO FINAL','TOTAL'];
