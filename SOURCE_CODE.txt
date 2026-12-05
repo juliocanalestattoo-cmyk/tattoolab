@@ -316,7 +316,7 @@ async function financeReadFile(file,account){
     }
     throw Error('No encontramos las columnas Fecha, Descripción y Monto (o Cargos/Abonos) en el Excel.');
   }
-if(type==='xls')throw Error('Abre el Excel y guárdalo como .xlsx para cargarlo.');
+if(type==='xls'){toast('Los archivos .xls no son compatibles directamente. Ábrelo en Excel y guárdalo como .xlsx para importarlo.'); return financeBankRows([],account,'');}
   const content=decode.includes('\uFFFD')?new TextDecoder('windows-1252').decode(bytes):decode;
   if(/N\.CARTOLA.*N\.DOCUMENTO.*GLOSA/i.test(content)){
     const lines=content.trim().split(/\r?\n/);
@@ -1253,8 +1253,8 @@ function showFinance(){
       <div class="finance-insights"><section class="finance-card"><h2>Flujo del mes</h2>${[['Ingresos',incoming,'in'],['Egresos',outgoing,'out']].map(([name,value,tone])=>`<div class="finance-split"><span>${name}</span><strong class="${tone}">${money(value)}</strong></div><meter class="${tone}" aria-label="${name}" min="0" max="${Math.max(1,incoming,outgoing)}" value="${Math.max(0,value)}"></meter>`).join('')}<p class="finance-empty">Movimientos con estado bancario y cartolas conciliadas. Cada vínculo se cuenta una sola vez.</p></section><section class="finance-card"><h2>Egresos por categoría</h2>${bars||'<p class="finance-empty">Aún no hay egresos conciliados.</p>'}</section><section class="finance-card"><h2>Distribución de egresos del mes</h2><p class="finance-empty">Incluye movimientos pendientes, que aparecen como Sin clasificar.</p><div class="tl-pie-host" data-slices="${escHub(JSON.stringify(financePieSlices(rows)))}"></div></section></div>
       <section class="finance-card"><h2>Movimientos del mes</h2>${financeTable(rows)}</section>`:`
       <ol class="finance-steps"><li ${financePreview.length?'':'aria-current="step"'}>1. Cargar archivo</li><li ${financePreview.length&&!classified?'aria-current="step"':''}>2. Clasificar</li><li ${classified?'aria-current="step"':''}>3. Revisar dudas</li><li>4. Confirmar importación</li></ol>
-      <section class="finance-card"><h2>Cargar movimientos</h2><p class="finance-empty">Excel (.xlsx), PDF con texto, TXT, ASCII y Libro Banco (.tx1). También puedes usar CSV.</p>
-      <div class="fields"><label>Cuenta<select id="finance-account">${financeOptions(financeAccounts)}</select></label><div id="finance-drop" class="finance-drop"><strong>Arrastra la cartola aquí</strong><input id="finance-file" type="file" aria-label="Elegir cartola bancaria"></div></div>
+      <section class="finance-card"><h2>Cargar movimientos</h2><p class="finance-empty">Excel (.xlsx, .xls), PDF con texto, TXT, ASCII y Libro Banco (.tx1). También puedes usar CSV.</p>
+      <div class="fields"><label>Cuenta<select id="finance-account">${financeOptions(financeAccounts)}</select></label><div id="finance-drop" class="finance-drop"><strong>Arrastra la cartola aquí</strong><input id="finance-file" type="file" accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/pdf,text/plain,.tx1" aria-label="Elegir cartola bancaria"></div></div>
       </section>
       ${financeStatementsView()}${reviewQueue}${financePreview.length?`<section class="finance-card" id="finance-preview"><div class="finance-actions"><h2>${financePreview.length} movimientos por importar</h2><div><button id="finance-classify" class="btn">Clasificar automáticamente</button> <button id="finance-discard" class="btn">Continuar después</button> <button id="finance-import" class="btn dark">Confirmar importación</button></div></div>${financeTable(financePreview.map(row=>({row})),true)}</section>`:''}`}
     </div></div></section>`;
