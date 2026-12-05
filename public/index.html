@@ -253,13 +253,14 @@ async function financeReadFile(file,account){
       const cols=Object.fromEntries(rows[head].map(([k,v])=>[normalize(v),k]));
       
       // Resolve column keys using aliases
-      const dateKey = Object.keys(cols).find(k=>DATE_ALIASES.includes(k));
-      const descKey = Object.keys(cols).find(k=>DESC_ALIASES.includes(k));
-      const amountKey = Object.keys(cols).find(k=>AMOUNT_ALIASES.includes(k));
-      const cargoKey = Object.keys(cols).find(k=>CARGO_ALIASES.includes(k));
-      const abonoKey = Object.keys(cols).find(k=>ABONO_ALIASES.includes(k));
-      const refKey = Object.keys(cols).find(k=>REF_ALIASES.includes(k));
-      const saldoKey = Object.keys(cols).find(k=>SALDO_ALIASES.includes(k));
+      const findAlias = (cols, aliases) => Object.keys(cols).find(k => aliases.some(a => k.includes(a) || a.includes(k)));
+      const dateKey = findAlias(cols, DATE_ALIASES);
+      const descKey = findAlias(cols, DESC_ALIASES);
+      const amountKey = findAlias(cols, AMOUNT_ALIASES);
+      const cargoKey = findAlias(cols, CARGO_ALIASES);
+      const abonoKey = findAlias(cols, ABONO_ALIASES);
+      const refKey = findAlias(cols, REF_ALIASES);
+      const saldoKey = findAlias(cols, SALDO_ALIASES);
       
       if(!dateKey || !descKey || !(amountKey || (cargoKey && abonoKey))) continue;
       
