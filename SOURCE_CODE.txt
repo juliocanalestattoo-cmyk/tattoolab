@@ -219,26 +219,103 @@ async function financeReadFile(file,account){
     const zip=await JSZip.loadAsync(bytes);
     const xml=async path=>new DOMParser().parseFromString(await zip.file(path).async('string'),'application/xml');
     const shared=zip.file('xl/sharedStrings.xml')?[...(await xml('xl/sharedStrings.xml')).getElementsByTagNameNS('*','si')].map(si=>[...si.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')):[];
+    // Alias lists for flexible column detection
+    const DATE_ALIASES=['FECHA','DATE','FEC','F'];
+    const DESC_ALIASES=['DESCRIPCION','DESCRIPCION MOVIMIENTO','GLOSA','DETALLE','DESCRIPTION','DET','CONCEPTO'];
+    const AMOUNT_ALIASES=['MONTO','AMOUNT','IMPORTE','VALOR','TOTAL'];
+    const CARGO_ALIASES=['CARGOS','CARGO','DEBITO','DEBIT','EGRESO','SALIDA'];
+    const ABONO_ALIASES=['ABONOS','ABONO','CREDITO','CREDITO','INGRESO','ENTRADA'];
+    const REF_ALIASES=['REFERENCIA','REF','N° MOVIMIENTO','N MOVIMIENTO','NUMERO','NÚMERO','ID','DOCUMENTO'];
+    const SALDO_ALIASES=['SALDO','BALANCE'];
+    const IGNORE_ALIASES=['SALDO INICIAL','SALDO FINAL','SALDO INICIAL','SALDO FINAL','TOTAL'];
+    
     for(const path of Object.keys(zip.files).filter(p=>/^xl\/worksheets\/sheet[^/]*\.xml$/.test(p))){
       const sheet=await xml(path);
       const rows=[...sheet.getElementsByTagNameNS('*','row')].map(row=>[...row.getElementsByTagNameNS('*','c')].map(c=>{
         const value=c.getElementsByTagNameNS('*','v')[0]?.textContent||'';
         return [c.getAttribute('r').replace(/\d/g,''),c.getAttribute('t')==='s'?shared[Number(value)]||'':c.getAttribute('t')==='inlineStr'?c.getElementsByTagNameNS('*','t')[0]?.textContent||'':value];
       }));
-      const head=rows.findIndex(row=>row.some(([,v])=>normalize(v)==='MONTO')&&row.some(([,v])=>normalize(v)==='FECHA'));
+      // Find header row by matching aliases (flexible header detection)
+      let head=-1;
+      for(let i=0;i<Math.min(rows.length,30);i++){
+        const norms=rows[i].map(([,v])=>normalize(v));
+        const hasDate=norms.some(v=>DATE_ALIASES.includes(v));
+        const hasDesc=norms.some(v=>DESC_ALIASES.includes(v));
+        const hasAmount=norms.some(v=>AMOUNT_ALIASES.includes(v));
+        const hasCargo=norms.some(v=>CARGO_ALIASES.includes(v));
+        const hasAbono=norms.some(v=>ABONO_ALIASES.includes(v));
+        if(hasDate && hasDesc && (hasAmount || (hasCargo && hasAbono))){
+          head=i; break;
+        }
+      }
       if(head<0)continue;
+      
       const cols=Object.fromEntries(rows[head].map(([k,v])=>[normalize(v),k]));
-      const desc=cols['DESCRIPCION MOVIMIENTO']||cols.DESCRIPCION||cols.GLOSA;
-      if(!desc)continue;
+      
+      // Resolve column keys using aliases
+      const dateKey = Object.keys(cols).find(k=>DATE_ALIASES.includes(k));
+      const descKey = Object.keys(cols).find(k=>DESC_ALIASES.includes(k));
+      const amountKey = Object.keys(cols).find(k=>AMOUNT_ALIASES.includes(k));
+      const cargoKey = Object.keys(cols).find(k=>CARGO_ALIASES.includes(k));
+      const abonoKey = Object.keys(cols).find(k=>ABONO_ALIASES.includes(k));
+      const refKey = Object.keys(cols).find(k=>REF_ALIASES.includes(k));
+      const saldoKey = Object.keys(cols).find(k=>SALDO_ALIASES.includes(k));
+      
+      if(!dateKey || !descKey || !(amountKey || (cargoKey && abonoKey))) continue;
+      
       const bank=rows.slice(0,head).flat().map(([,v])=>v).join(' ').match(/Cuenta Corriente N°:\s*([\d-]+)/i)?.[1].replace(/\D/g,'').padStart(12,'0')||'';
       const end=rows.findIndex((row,index)=>index>head&&row.some(([,value])=>/^(RESUMEN COMISIONES|SALDOS DIARIOS|DESCRIPCION MOVIMIENTO)$/.test(normalize(value))));
-      return financeBankRows(rows.slice(head+1,end<0?undefined:end).map(Object.fromEntries).filter(r=>/^(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}|\d{5})$/.test(r[cols.FECHA]||'')).map(r=>({
-        date:r[cols.FECHA],description:r[desc]||'',amount:Number(r[cols.MONTO]),reference:r[cols['N° MOVIMIENTO']]||r[cols.REFERENCIA]||''
-      })),account,bank);
+      
+      // Helper: parse date from dd/mm, dd/mm/yyyy, yyyy-mm-dd, or Excel serial
+      const parseDate=(v,yearContext)=>{
+        if(!v)return null;
+        const s=String(v).trim();
+        if(/^\d{5}$/.test(s)) return new Date(Math.round((Number(s)-25569)*86400*1000)).toISOString().slice(0,10);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const m=s.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
+        if(m){
+          const d=parseInt(m[1],10), mo=parseInt(m[2],10), y=m[3]?parseInt(m[3],10):yearContext;
+          if(y<100) y+=2000;
+          if(d>=1&&d<=31&&mo>=1&&mo<=12&&y>=2000&&y<=2100) return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+        }
+        return null;
+      };
+      
+      // Detect year from context (first date with year, or emission date from pre-header)
+      let yearContext=new Date().getFullYear();
+      const preHeader=rows.slice(0,head).flat().map(([,v])=>v).join(' ');
+      const yearMatch=preHeader.match(/\b(20\d{2})\b/);
+      if(yearMatch) yearContext=parseInt(yearMatch[1],10);
+      
+      // Parse records
+      const records=[];
+      for(let i=head+1;i<rows.length&&i<(end<0?rows.length:end);i++){
+        const r=Object.fromEntries(rows[i].map(([k,v])=>[cols[normalize(r[head][k]||'')]||k,v]));
+        // Skip empty, summary, or saldo rows
+        const descVal=r[descKey]||'';
+        if(!descVal || IGNORE_ALIASES.some(ig=>normalize(descVal)===normalize(ig))) continue;
+        
+        const date=parseDate(r[dateKey],yearContext);
+        if(!date) continue;
+        
+        let amount=0;
+        if(amountKey && r[amountKey]!==undefined){
+          amount=Number(String(r[amountKey]).replace(/[^\d.-]/g,''));
+        }else if(cargoKey && abonoKey){
+          const c=Number(String(r[cargoKey]||'0').replace(/[^\d.-]/g,''))||0;
+          const a=Number(String(r[abonoKey]||'0').replace(/[^\d.-]/g,''))||0;
+          amount=a-c;
+        }else continue;
+        
+        if(amount===0) continue;
+        
+        records.push({date,description:r[descKey]||'',amount,reference:r[refKey]||''});
+      }
+      if(records.length) return financeBankRows(records,account,bank);
     }
-    throw Error('No encontramos las columnas Fecha, Descripción y Monto en el Excel.');
+    throw Error('No encontramos las columnas Fecha, Descripción y Monto (o Cargos/Abonos) en el Excel.');
   }
-  if(type==='xls')throw Error('Abre el Excel y guárdalo como .xlsx para cargarlo.');
+if(type==='xls')throw Error('Abre el Excel y guárdalo como .xlsx para cargarlo.');
   const content=decode.includes('\uFFFD')?new TextDecoder('windows-1252').decode(bytes):decode;
   if(/N\.CARTOLA.*N\.DOCUMENTO.*GLOSA/i.test(content)){
     const lines=content.trim().split(/\r?\n/);
