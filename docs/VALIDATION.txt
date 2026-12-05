@@ -9,3 +9,25 @@ Correcto: duplicados por contenido y movimientos, renombrados, cuentas, original
 10 scripts con sintaxis válida. Detalle por factura, lectura automática, precios cero, valores ausentes, texto seguro y error de adjunto: correctos.
 
 Scope: syntax/configuration and isolated logic with synthetic data; no live Vercel or end-to-end browser validation.
+
+
+Update validation — 5 December 2026
+- Original July .xls: 25 transactions, credits 1,452,735 CLP, debits
+  1,772,306 CLP, opening 508,796 CLP and closing 189,225 CLP verified.
+- XLS and XLSX versions of the same historical table produce identical IDs.
+- Synthetic checks cover blank headers, split Cargos/Abonos, invalid/missing
+  dates, wrong currency, unsupported date epochs and balance discrepancies.
+- Isolated Chrome test reproduced a saved failed upload under Office-banking,
+  loaded the new source, retried it in place, detected Banco de Chile and the
+  July period, preserved the original, and staged all 25 transactions.
+- Reload preserved the recovered statement. Explicit confirmation imported
+  25 rows once; re-upload created neither a second statement nor extra rows.
+- Real browser storage and financial records were not changed by the tests.
+- No public deployment or live Transbank reconciliation was performed.
+
+
+Full QA pass — 5 December 2026
+24/24 browser workflows passed, plus a targeted final mobile layout retest.
+Source/configuration, finance history, invoice, workbook, backup/validation,
+revenue and mocked AI API tests pass. The real July .xls retry regression passes.
+See QA-REPORT-2026-12-05.txt for findings, fixes, coverage and limitations.

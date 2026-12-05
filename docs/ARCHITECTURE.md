@@ -95,10 +95,17 @@ Deleting only history/file leaves ledger rows intact. Optional ledger deletion t
 - Tesseract.js 6.0.1 loaded from jsDelivr for browser OCR, including Spanish recognition assets fetched by the worker.
 - Google Fonts may load DM Sans / Manrope.
 - WhatsApp links request opening the user's client; they do not automatically send messages.
-- No OpenAI API, paid OCR API, or automatic PDF24 connection is configured.
+- Optional AI calls use `/api/ask` and a server-side `OPENROUTER_KEY`. The local static preview leaves this service unavailable. AI API failure/success handling is tested with mocked responses.
 
 Inline scripts, dynamic Blob modules/workers, srcdoc frames, OCR workers and external fonts are currently required. A strict CSP added without testing can break them. Don't add one by copying a generic example.
 
 ## Recommended future architecture (not implemented)
 
 Preserve this frontend while adding server-enforced authentication, per-studio/per-entity authorization, a relational database for normalized records and a private object store for statement/invoice originals. Store secrets only in the backend. Introduce a versioned migration and backup service. This is a future phase, not a requirement to serve the static prototype.
+
+
+The 5 December QA pass adds `public/app-quality.js`, a local SVG chart path,
+complete additive registry backup restoration and a `financeMonthlySummary`
+shared by the visible finance report and the AI summary context. Client-frame
+initialization starts from a clean default when no client snapshot exists and
+uses that client’s stored price and available deposit.

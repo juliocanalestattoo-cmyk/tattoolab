@@ -5,6 +5,8 @@
   "description": "TattooLab existing static administration system; no framework rewrite",
   "scripts": {
     "check": "node scripts/check-source.mjs",
-    "test": "node scripts/check-source.mjs && node scripts/check-finance.cjs && node scripts/check-invoice-detail.cjs"
+    "test": "node scripts/check-source.mjs && node scripts/check-finance.cjs && node scripts/check-invoice-detail.cjs && node scripts/check-workbook-reader.cjs && node scripts/check-quality.cjs && node scripts/check-ai-api.cjs",
+    "test:browser": "node scripts/check-app-browser.cjs",
+    "dev": "node scripts/preview.cjs"
   }
 }

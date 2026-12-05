@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-05",
+  "fullBrowserRun": {
+    "passed": 24,
+    "failed": 0,
+    "scenarios": [
+      "Main navigation",
+      "Client create search edit archive restore",
+      "Calendar birthdays artists and access dialogs",
+      "Backup preserves full registry",
+      "Finance manual save and category config",
+      "Role views and session note persistence",
+      "AI panel starts closed",
+      "Money Manager rejects invalid amount",
+      "Mobile client and finance navigation",
+      "Finance draft survives storage failure",
+      "Completed sessions stay in revenue",
+      "Invoice detail edit and delete",
+      "Product catalog and sale",
+      "Money Manager charts and transaction account",
+      "AI finance context and unavailable service",
+      "Session fixed-price closing and deposit",
+      "Client session isolation and new deposit defaults",
+      "Profile passwords and assistant access",
+      "Role preview does not save session edits",
+      "Client ficha steps consent and signature",
+      "PDF invoice upload read and duplicate rejection",
+      "No-show forfeiture does not recreate deposit",
+      "Archive rolls back on storage failure",
+      "Empty month selections preserve the selected month"
+    ]
+  },
+  "finalResponsiveRetest": "passed",
+  "originalJulyCartolaRegression": "passed",
+  "realBrowserDataModified": false,
+  "limits": [
+    "Live AI provider not configured/tested",
+    "Image OCR model downloads not tested",
+    "Native folder permissions not tested",
+    "Chrome and a mobile viewport; no physical iPad/Safari/Firefox coverage"
+  ]
+}

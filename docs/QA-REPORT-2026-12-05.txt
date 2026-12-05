@@ -1,0 +1,94 @@
+TATTOOLAB — TESTING AND FIX REPORT
+5 December 2026 | Local working version from the latest supplied ZIP
+
+RESULT
+24/24 isolated Chrome browser workflows passed in the complete regression run.
+The final mobile-only layout adjustment was retested successfully afterwards.
+The offline source, finance-history, invoice, workbook, backup/validation,
+revenue-history and mocked AI API checks pass.
+The original July 2026 .xls passed the saved-failure/retry/import/duplicate test.
+Desktop Money Manager charts and 390px mobile finance layouts were reviewed.
+
+FIXED
+1. Complete registry backup restoration: recover missing clients, session
+   snapshots, financial movements, products, supplier metadata, Money Manager
+   and configuration. Existing records and signed snapshots are preserved.
+   Repeating the same import does not duplicate records.
+2. Client handoff: a client with no saved session now starts with a fresh state,
+   rather than inheriting another client's draft. All manually added clients
+   receive their saved prices. New session balances use the actual available
+   deposit, including zero or forfeited deposits. Closed session pricing is
+   retained when its recorded pricing snapshot exists.
+3. Session revenue: prior completed sessions remain in reports when a new
+   session opens. The current session and its completed-history copy are not
+   counted twice. Existing combined-product/payment-line snapshots are handled.
+4. Failed saves: finance forms retain their draft, and client archival and
+   Money Manager edits roll back when storage cannot save the update.
+5. Money Manager: invalid dates, types and amounts are rejected. Chilean peso
+   entry such as 3.000 is read as 3000. Account references resolve to saved IDs,
+   and an account with transactions cannot be deleted accidentally.
+6. Charts: business transactions are counted once, rather than matched to
+   multiple similarly named bank groups. Charts use the bundled local SVG
+   renderer and do not require downloading Chart.js.
+7. AI panel: starts closed, displays the current finance period/context, and
+   handles missing configuration, timeouts, provider errors and empty replies.
+   API validation/errors were tested with mocked responses only.
+8. Empty month selectors preserve the last valid month. Client/profile selectors
+   and the chat panel fit narrow screens. Older incomplete optional clinical
+   fields no longer crash the artist review.
+
+BROWSER COVERAGE (ALL PASSED)
+1. Main navigation
+2. Client create search edit archive restore
+3. Calendar birthdays artists and access dialogs
+4. Backup preserves full registry
+5. Finance manual save and category config
+6. Role views and session note persistence
+7. AI panel starts closed
+8. Money Manager rejects invalid amount
+9. Mobile client and finance navigation
+10. Finance draft survives storage failure
+11. Completed sessions stay in revenue
+12. Invoice detail edit and delete
+13. Product catalog and sale
+14. Money Manager charts and transaction account
+15. AI finance context and unavailable service
+16. Session fixed-price closing and deposit
+17. Client session isolation and new deposit defaults
+18. Profile passwords and assistant access
+19. Role preview does not save session edits
+20. Client ficha steps consent and signature
+21. PDF invoice upload read and duplicate rejection
+22. No-show forfeiture does not recreate deposit
+23. Archive rolls back on storage failure
+24. Empty month selections preserve the selected month
+
+JULY CARTOLA REGRESSION
+25 movements; Banco de Chile; period 1–31 July 2026.
+Opening 508,796 CLP + credits 1,452,735 CLP - debits 1,772,306 CLP
+= closing 189,225 CLP. The saved failed upload was recovered in place.
+No automatic ledger import occurs; explicit confirmation is required.
+Reload retained the recovered statement; reupload did not duplicate it.
+
+LIMITS
+This is a broad regression pass, not an exhaustive certification of every
+possible combination. Browser coverage is Chrome, including a mobile viewport;
+physical iPads, Safari and Firefox were not tested.
+Live AI provider access was not attempted; the local preview has no configured
+AI backend. Image OCR/CDN model loading and native folder-picker permissions
+were not exercised. PDF text extraction and manual invoice editing were tested.
+Backup JSON contains registry data, not IndexedDB statement originals, local
+folder files, profile passwords or folder permissions. Preserve those originals
+separately. Existing local authentication remains a browser-level prototype.
+No GitHub/Vercel deployment or database migration was performed.
+All test-created clients, signatures, payments and invoices were fictitious
+and used isolated browser contexts. The user's live browser records and original
+bank files were not changed. A code backup was saved before this QA pass.
+
+REPEAT
+npm test
+npm run dev
+npm run test:browser  (Playwright and pdf-lib test dependencies required)
+The browser test uses a fixed date and isolated storage. QA_FILTER can select
+one scenario for a targeted retest. The app has no Node dependencies to install
+for its static interface or offline npm test checks.
