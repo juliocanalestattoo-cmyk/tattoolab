@@ -74,7 +74,7 @@ async function initSupabase() {
     return;
   }
   if (typeof window !== 'undefined' && window.supabase) {
-    supabaseClient = window.supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     // Test connection
     try {
       const { error } = await supabaseClient.from('clients').select('id').limit(1);
