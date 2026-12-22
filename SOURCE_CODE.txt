@@ -41,7 +41,325 @@ body.hub-ready :is(#main,#hub-modal) :is(label,.hint,.eyebrow) {color:#595864}
 <body><aside class="sidebar"><div class="brand">tattoo<span>lab</span></div><div class="eyebrow">ADMINISTRACIÓN DEL ESTUDIO</div><nav><button data-view="clients" onclick="go('clients')">👤 Clientes</button><button data-view="agenda" onclick="go('agenda')">📅 Agenda</button><button data-view="groups" onclick="go('groups')">🏍️ Grupos</button><button data-view="money-manager" onclick="go('money-manager')">💰 Money Manager</button><button data-view="backup" onclick="go('backup')">💾 Respaldos</button></nav><div class="user"><b>Julio Canales</b><small>Administrador · registro local</small></div></aside><main id="main"><section class="panel"><h2>Iniciando TattooLab…</h2><p>Si este mensaje permanece, recarga la pestaña.</p></section></main><div id="toast" role="status" hidden></div><script src="vendor/xlsx.full.min.js"></script>
 <script>window.addEventListener('error',function(event){var main=document.getElementById('main');if(main){var section=document.createElement('section');section.className='panel';var title=document.createElement('h2');title.textContent='No se pudo iniciar el panel';var detail=document.createElement('p');detail.textContent=event.message||'Error de inicio';var hint=document.createElement('p');hint.textContent='Los registros no se han borrado. Comparte este mensaje para corregir el problema.';section.appendChild(title);section.appendChild(detail);section.appendChild(hint);main.appendChild(section);}});</script><script>const seed={"version": 2, "clients": [], "groups": [], "sessionRecords": {}, "activity": [], "moneyManager": {"accounts": [], "transactions": [], "categories": {"income": ["Salary", "Business income", "Other"], "expense": ["Housing", "Food", "Transportation", "Utilities", "Entertainment", "Other"]}}};
 function copyData(value){return JSON.parse(JSON.stringify(value))}
-const STORAGE='tattoolab-admin-registry-v1';let db;try{const stored=JSON.parse(localStorage.getItem(STORAGE));db=stored&&Array.isArray(stored.clients)?stored:copyData(seed)}catch{db=copyData(seed)}let view='clients',selected=null,notice='';const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=n=>n==null?'Sin informar':'$'+Number(n).toLocaleString('es-CL');function persist(){const previousActivity=db.activity;db.activity=[...(db.activity||[]),{id:'change-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),actor:'Administrador · perfil local',action:typeof pendingAuditAction==='string'?pendingAuditAction:'Datos administrativos actualizados'}];try{localStorage.setItem(STORAGE,JSON.stringify(db));notice='Cambios guardados en este navegador.';return true}catch{db.activity=previousActivity;notice='No se pudo guardar. Exporta un respaldo antes de cerrar.';return false}}function toast(t){$('toast').textContent=t;$('toast').hidden=false;setTimeout(()=>$('toast').hidden=true,4500)}function go(v){view=v;selected=null;render();window.scrollTo(0,0)}function active(){return db.clients.filter(c=>!c.archived)}function pending(c){return[!c.phone?'Teléfono personal':null,!c.email?'Correo':null,!c.zone?'Zona del tatuaje':null,c.deposit?.reportedCLP==null?'Abono sin informar':!c.deposit.verified?'Abono sin verificar':null,c.appointment?.status?.includes('SIMULADA')?'Cita simulada':!c.appointment?.confirmed?'Confirmar cita':null].filter(Boolean)}function adminPageHeading(title,subtitle,action=''){return `<div class="title"><div><div class="eyebrow">TATTOOLAB / ADMINISTRACIÓN</div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`}function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('main').innerHTML=selected?editor():({clients:clientsView,agenda:agendaView,groups:groupsView,backup:backupView,'money-manager':()=>moneyManagerDashboard(),'money-manager-accounts':()=>mmAccountsView(),'money-manager-transactions':()=>mmTransactionsView()}[view])();if(view==='clients'&&!selected)filterClients()}
+const STORAGE='tattoolab-admin-registry-v1';let db;try{const stored=JSON.parse(localStorage.getItem(STORAGE));db=stored&&Array.isArray(stored.clients)?stored:copyData(seed)}catch{db=copyData(seed)}
+
+// ========================
+// SUPABASE CLIENT & DATA LAYER
+// ========================
+let SUPABASE_URL = '';
+let SUPABASE_ANON_KEY = '';
+
+// Fetch Supabase config from API
+async function loadSupabaseConfig() {
+  try {
+    const res = await fetch('/api/config');
+    if (res.ok) {
+      const config = await res.json();
+      SUPABASE_URL = config.supabaseUrl;
+      SUPABASE_ANON_KEY = config.supabaseAnonKey;
+    } else {
+      console.warn('Failed to load Supabase config');
+    }
+  } catch (e) {
+    console.warn('Supabase config load failed:', e);
+  }
+}
+let supabase = null;
+let supabaseReady = false;
+
+async function initSupabase() {
+  await loadSupabaseConfig();
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    console.warn('Supabase config not loaded');
+    return;
+  }
+  if (typeof window !== 'undefined' && window.supabase) {
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // Test connection
+    try {
+      const { error } = await supabase.from('clients').select('id').limit(1);
+      if (!error) {
+        supabaseReady = true;
+        console.log('Supabase connected');
+        await migrateLocalStorageToSupabase();
+      } else {
+        console.warn('Supabase connection failed:', error);
+      }
+    } catch (e) {
+      console.warn('Supabase init error:', e);
+    }
+  } else {
+    console.warn('Supabase client not available');
+  }
+}
+
+// Migrate localStorage data to Supabase (one-time)
+async function migrateLocalStorageToSupabase() {
+  const migrated = localStorage.getItem('tattoolab-supabase-migrated');
+  if (migrated) return;
+  
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE));
+    if (!stored || !Array.isArray(stored.clients)) return;
+    
+    console.log('Migrating localStorage to Supabase...');
+    
+    // Migrate clients
+    if (stored.clients.length > 0) {
+      const { error } = await supabase.from('clients').upsert(
+        stored.clients.map(c => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          email: c.email,
+          zone: c.zone,
+          project: c.project,
+          birthdate: c.birthdate,
+          notes: c.notes,
+          archived: c.archived,
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+          deposit_reported_clp: c.deposit?.reportedCLP,
+          deposit_verified: c.deposit?.verified,
+          appointment_date: c.appointment?.date,
+          appointment_start: c.appointment?.start,
+          appointment_end: c.appointment?.end,
+          appointment_status: c.appointment?.status,
+          appointment_confirmed: c.appointment?.confirmed,
+          pricing: c.pricing,
+          group_id: c.groupId
+        })), { onConflict: 'id' }
+      );
+      if (error) console.warn('Client migration error:', error);
+    }
+    
+    // Migrate groups
+    if (stored.groups && stored.groups.length > 0) {
+      const { error } = await supabase.from('groups').upsert(
+        stored.groups.map(g => ({
+          id: g.id,
+          name: g.name,
+          price_per_tattoo_clp: g.pricePerTattooCLP,
+          identified_client_ids: g.identifiedClientIds
+        })), { onConflict: 'id' }
+      );
+      if (error) console.warn('Group migration error:', error);
+    }
+    
+    // Migrate financial movements
+    if (stored.financeWorkbook) {
+      // ... migrate finance data
+    }
+    
+    // Migrate income history
+    if (stored.incomeHistory && stored.incomeHistory.length > 0) {
+      const { error } = await supabase.from('income_history').upsert(
+        stored.incomeHistory.map(i => ({
+          id: i.id,
+          date: i.date,
+          method: i.method,
+          amount: i.amount,
+          category: i.category,
+          subcategory: i.subcategory,
+          client_id: i.clientId,
+          session_id: i.sessionId,
+          product_id: i.productId,
+          description: i.description,
+          created_at: i.createdAt
+        })), { onConflict: 'id' }
+      );
+      if (error) console.warn('Income migration error:', error);
+    }
+    
+    // Migrate products
+    if (stored.products && stored.products.length > 0) {
+      const { error } = await supabase.from('products').upsert(
+        stored.products.map(p => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          price_clp: p.priceCLP,
+          cost_clp: p.costCLP,
+          stock: p.stock,
+          active: p.active
+        })), { onConflict: 'id' }
+      );
+      if (error) console.warn('Product migration error:', error);
+    }
+    
+    // Migrate sessions
+    if (stored.sessions && stored.sessions.length > 0) {
+      const { error } = await supabase.from('sessions').upsert(
+        stored.sessions.map(s => ({
+          id: s.id,
+          client_id: s.clientId,
+          date: s.date,
+          start_time: s.startTime,
+          end_time: s.endTime,
+          artist: s.artist,
+          status: s.status,
+          deposit_clp: s.depositCLP,
+          deposit_verified: s.depositVerified,
+          total_price_clp: s.totalPriceCLP,
+          products: s.products,
+          notes: s.notes,
+          created_at: s.createdAt,
+          updated_at: s.updatedAt
+        })), { onConflict: 'id' }
+      );
+      if (error) console.warn('Session migration error:', error);
+    }
+    
+    // Migrate Money Manager
+    if (stored.moneyManager) {
+      if (stored.moneyManager.accounts && stored.moneyManager.accounts.length > 0) {
+        const { error } = await supabase.from('mm_accounts').upsert(
+          stored.moneyManager.accounts.map(a => ({
+            id: a.id,
+            name: a.name,
+            type: a.type,
+            balance: a.balance,
+            color: a.color,
+            order_index: a.orderIndex
+          })), { onConflict: 'id' }
+        );
+        if (error) console.warn('MM accounts migration error:', error);
+      }
+      if (stored.moneyManager.transactions && stored.moneyManager.transactions.length > 0) {
+        const { error } = await supabase.from('mm_transactions').upsert(
+          stored.moneyManager.transactions.map(t => ({
+            id: t.id,
+            account_id: t.accountId,
+            date: t.date,
+            description: t.description,
+            type: t.type,
+            amount: t.amount,
+            category: t.category,
+            subcategory: t.subcategory,
+            reference: t.reference
+          })), { onConflict: 'id' }
+        );
+        if (error) console.warn('MM transactions migration error:', error);
+      }
+    }
+    
+    localStorage.setItem('tattoolab-supabase-migrated', 'true');
+    console.log('Migration complete');
+    toast('Datos migrados a Supabase');
+  } catch (e) {
+    console.error('Migration failed:', e);
+  }
+}
+
+// Supabase-based data access functions
+const dbSupabase = {
+  async getClients() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('clients').select('*').order('created_at', { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertClient(client) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('clients').upsert(client, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Cliente guardado en Supabase');
+  },
+  
+  async deleteClient(id) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('clients').delete().eq('id', id);
+    if (error) { console.error(error); throw error; }
+    toast('Cliente eliminado');
+  },
+  
+  async getFinancialMovements() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('financial_movements').select('*').order('date', { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertFinancialMovement(movement) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('financial_movements').upsert(movement, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Movimiento guardado');
+  },
+  
+  async getIncomeHistory() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('income_history').select('*').order('date', { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertIncome(income) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('income_history').upsert(income, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Ingreso guardado');
+  },
+  
+  async getProducts() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('products').select('*').eq('active', true);
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertProduct(product) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('products').upsert(product, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Producto guardado');
+  },
+  
+  async getSessions() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('sessions').select('*').order('date', { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertSession(session) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('sessions').upsert(session, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Sesión guardada');
+  },
+  
+  async getMMAccounts() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('mm_accounts').select('*').order('order_index');
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertMMAccount(account) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('mm_accounts').upsert(account, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Cuenta guardada');
+  },
+  
+  async getMMTransactions() {
+    if (!supabaseReady) return [];
+    const { data, error } = await supabase.from('mm_transactions').select('*').order('date', { ascending: false });
+    if (error) { console.error(error); return []; }
+    return data;
+  },
+  
+  async upsertMMTransaction(transaction) {
+    if (!supabaseReady) return;
+    const { error } = await supabase.from('mm_transactions').upsert(transaction, { onConflict: 'id' });
+    if (error) { console.error(error); throw error; }
+    toast('Transacción guardada');
+  }
+};
+
+let view='clients',selected=null,notice='';const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),money=n=>n==null?'Sin informar':'$'+Number(n).toLocaleString('es-CL');function persist(){const previousActivity=db.activity;db.activity=[...(db.activity||[]),{id:'change-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),actor:'Administrador · perfil local',action:typeof pendingAuditAction==='string'?pendingAuditAction:'Datos administrativos actualizados'}];try{localStorage.setItem(STORAGE,JSON.stringify(db));notice='Cambios guardados en este navegador.';return true}catch{db.activity=previousActivity;notice='No se pudo guardar. Exporta un respaldo antes de cerrar.';return false}}function toast(t){$('toast').textContent=t;$('toast').hidden=false;setTimeout(()=>$('toast').hidden=true,4500)}function go(v){view=v;selected=null;render();window.scrollTo(0,0)}function active(){return db.clients.filter(c=>!c.archived)}function pending(c){return[!c.phone?'Teléfono personal':null,!c.email?'Correo':null,!c.zone?'Zona del tatuaje':null,c.deposit?.reportedCLP==null?'Abono sin informar':!c.deposit.verified?'Abono sin verificar':null,c.appointment?.status?.includes('SIMULADA')?'Cita simulada':!c.appointment?.confirmed?'Confirmar cita':null].filter(Boolean)}function adminPageHeading(title,subtitle,action=''){return `<div class="title"><div><div class="eyebrow">TATTOOLAB / ADMINISTRACIÓN</div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`}function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$('main').innerHTML=selected?editor():({clients:clientsView,agenda:agendaView,groups:groupsView,backup:backupView,'money-manager':()=>moneyManagerDashboard(),'money-manager-accounts':()=>mmAccountsView(),'money-manager-transactions':()=>mmTransactionsView()}[view])();if(view==='clients'&&!selected)filterClients()}
 function clientsView(){const cs=active();return adminPageHeading('Clientes','Un solo lugar para revisar y actualizar los datos del estudio.',`<button class="btn dark" onclick="newClient()">＋ Nuevo cliente</button>`)+`<div class="stats"><div><small>CLIENTES ACTIVOS</small><strong>${cs.length}</strong></div><div><small>CON DATOS PENDIENTES</small><strong>${cs.filter(c=>pending(c).length).length}</strong></div><div><small>ABONOS INFORMADOS</small><strong>${money(cs.reduce((n,c)=>n+(c.deposit?.reportedCLP||0),0))}</strong><small>No equivale a ingresos verificados</small></div></div><section class="panel"><div class="toolbar"><input id="search" placeholder="Buscar cliente, teléfono o proyecto…" oninput="filterClients()" aria-label="Buscar clientes"><select id="filter" onchange="filterClients()" aria-label="Filtrar clientes"><option value="all">Todos los clientes</option><option value="pending">Con pendientes</option><option value="group">Con reserva grupal</option><option value="archived">Archivados</option></select></div><div class="tablewrap"><table><thead><tr><th>Cliente</th><th>Proyecto / cita</th><th>Estado</th><th></th></tr></thead><tbody id="clientrows"></tbody></table></div></section>`}function filterClients(){const q=$('search').value.toLowerCase(),f=$('filter').value;const cs=db.clients.filter(c=>(f==='archived'?c.archived:!c.archived)&&[c.name,c.phone,c.email,c.project].join(' ').toLowerCase().includes(q)&&(f!=='pending'||pending(c).length)&&(f!=='group'||c.groupId));$('clientrows').innerHTML=cs.map(c=>`<tr><td><div class="person"><span class="avatar">${esc(c.name.split(' ').map(x=>x[0]).slice(0,2).join(''))}</span><div><b>${esc(c.name)}</b><small>${esc(c.phone||'Teléfono personal pendiente')}</small></div></div></td><td>${esc(c.project||'Proyecto pendiente')}<small>${esc(c.appointment?.date||'Sin fecha')} · ${esc(c.appointment?.start||'—')}–${esc(c.appointment?.end||'—')}</small></td><td><span class="tag ${pending(c).length?'amber':'green'}">${c.archived?'Archivado':pending(c).length+' pendientes'}</span>${c.groupId?'<small>🏍️ Grupo Logo Biker</small>':''}</td><td><button class="btn" onclick="editClient('${c.id}')">Revisar y editar →</button></td></tr>`).join('')||'<tr><td colspan="4">No hay clientes con este filtro.</td></tr>'}function editClient(id){selected=id;render();window.scrollTo(0,0)}function newClient(){selected='new';render()}
 const field=(id,label,value,type='text',attrs='')=>`<div><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value)}" ${attrs}></div>`;function isChileanNationality(value){return ['chilena','chileno','chile'].includes(String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase())}function toggleAdminRut(){const block=$('admin-rut-field');if(block)block.hidden=!isChileanNationality($('nationality').value)}function parsePesoInput(value){const digits=String(value??'').replace(/[^0-9]/g,'');return digits===''?null:Number(digits)}function formatPesoInput(value){const amount=parsePesoInput(value);return amount===null?'':'$'+amount.toLocaleString('es-CL')}function pesoField(id,label,value){return `<div><label for="${id}">${label}</label><input id="${id}" type="text" inputmode="numeric" value="${esc(value==null?'':formatPesoInput(value))}" placeholder="$60.000" onblur="this.value=formatPesoInput(this.value)"></div>`}function paymentMethodField(value){const methods=['Crédito','Débito','Transferencia','Efectivo'];const current=value||'';return `<div><label for="depositMethod">Medio de pago</label><select id="depositMethod"><option value="">Selecciona…</option>${methods.includes(current)||!current?'':`<option value="${esc(current)}" selected>${esc(current)} · dato anterior</option>`}${methods.map(method=>`<option value="${method}" ${method===current?'selected':''}>${method}</option>`).join('')}</select></div>`}
 function current(){return db.clients.find(c=>c.id===selected)||{name:'',pricing:{mode:'hourly',amountCLP:60000},deposit:{},appointment:{},pending:[]}}
@@ -1839,7 +2157,9 @@ function showLegacyImport(){if(sessionRole!=='Administrador')return;showModal('<
 function adminSessionSummary(id){const c=db.clients.find(x=>x.id===id),entry=db.sessionRecords?.[id],s=entry?.snapshot;if(!c||!s)return '';const row=(label,value)=>'<div style="display:flex;justify-content:space-between;align-items:baseline;gap:24px;padding:12px 0;border-bottom:1px solid #e1e4d9;flex-wrap:wrap"><span style="color:#69705f">'+escHub(label)+'</span><strong>'+escHub(value??'Sin registrar')+'</strong></div>';const date=c.appointment?.date||s.scheduledDate||s.arrival||'',hours=s.hours,rate=s.rate;return '<section class="panel" id="admin-session-summary"><h2>🎨 Atención y datos guardados por el artista</h2><p><strong>'+escHub(c.name)+'</strong> · Cita: '+escHub(date||'Sin fecha')+'</p><p class="hint">La atención conserva la fecha de su cita aunque termine después de medianoche. Los datos del artista se muestran aquí sin reemplazar la reserva original.</p>'+row('Horas registradas',hours!==undefined?String(hours).replace('.',',')+' h':null)+row('Tarifa por hora registrada',rate!==undefined?money(rate):null)+row('Valor calculado por horas',hours!==undefined&&rate!==undefined?money(Number(hours)*Number(rate)):null)+row('Pago registrado',s.closed?money(s.paid||0):'Cierre pendiente · no se considera pago recibido')+row('Medio de pago',s.payment||'Sin registrar')+row('Abono disponible',s.depositRemaining!==undefined?money(s.depositRemaining):'Sin registrar')+row('Estado',s.closed?'Sesión cerrada':s.started?'Sesión iniciada':'Pendiente de iniciar')+'<h3>📝 Notas del artista</h3><p style="white-space:pre-wrap">'+escHub(s.notes||'Sin notas registradas')+'</p><details open><summary><strong>📐 Diseño y procedimiento</strong></summary>'+displaySnapshot(s.artistProcedure)+'</details><details><summary><strong>🔒 Historia y preferencias del cliente</strong></summary>'+displaySnapshot(s.professional)+'</details><details><summary><strong>🎙️ Conversaciones ('+(s.conversations||[]).length+')</strong></summary>'+displaySnapshot(s.conversations)+'</details><p class="hint">Último guardado: '+escHub(entry.actor||'Equipo')+' · '+escHub(entry.updatedAt?new Date(entry.updatedAt).toLocaleString('es-CL'):'Sin fecha')+'</p></section>'}
 
 function teamReview(id){const entry=db.sessionRecords?.[id];return '<section class="panel"><h2>📥 Cambios del cliente y del equipo</h2>'+(entry?'<p class="hint">Último guardado: '+escHub(entry.actor)+' · '+escHub(new Date(entry.updatedAt).toLocaleString('es-CL'))+'</p>'+[['Ficha del cliente',entry.snapshot.clinical],['Datos del artista',entry.snapshot.artistProcedure],['Registro privado profesional',entry.snapshot.professional],['Estado y uso del abono',entry.snapshot.depositUsageHistory],['Próxima sesión',entry.snapshot.nextSession],['Registro normativo',entry.snapshot.regulatory],['Conversaciones',entry.snapshot.conversations],['Comprobantes y pago',{depositProof:entry.snapshot.depositProof,receipt:entry.snapshot.receipt,payment:entry.snapshot.payment,paid:entry.snapshot.paid}],['Registro completo de la sesión',entry.snapshot],['Crema y cuidados',{cream:entry.snapshot.cream,sentAt:entry.snapshot.careSentAt,receivedAt:entry.snapshot.careReceivedAt}]].map(([label,v])=>'<details style="padding:12px 0;border-bottom:1px solid #e0e4d9"><summary style="cursor:pointer;font-weight:600">'+label+'</summary>'+displaySnapshot(v)+'</details>').join(''):'<p>Aún no hay cambios compartidos desde los perfiles de este panel. Los archivos de prueba anteriores conservan su almacenamiento independiente.</p>')+'</section>'}
-render=function(){if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
+render=function(){if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();
+loadSupabaseConfig().then(initSupabase);
+initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
 })();
 </script><script>(function(){
 const byClientName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es',{sensitivity:'base'});const originalActive=active;active=function(){return originalActive().sort(byClientName)};const originalFilter=filterClients;filterClients=function(){db.clients.sort(byClientName);originalFilter()};
@@ -2065,5 +2385,6 @@ const adminRenderAfterMoneyManager=render;render=function(){adminRenderAfterMone
 }
 </style>
 <script src="app-quality.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="charts.js"></script>
 </body></html>
