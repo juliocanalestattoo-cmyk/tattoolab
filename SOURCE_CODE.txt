@@ -2168,8 +2168,16 @@ function adminSessionSummary(id){const c=db.clients.find(x=>x.id===id),entry=db.
 
 function teamReview(id){const entry=db.sessionRecords?.[id];return '<section class="panel"><h2>📥 Cambios del cliente y del equipo</h2>'+(entry?'<p class="hint">Último guardado: '+escHub(entry.actor)+' · '+escHub(new Date(entry.updatedAt).toLocaleString('es-CL'))+'</p>'+[['Ficha del cliente',entry.snapshot.clinical],['Datos del artista',entry.snapshot.artistProcedure],['Registro privado profesional',entry.snapshot.professional],['Estado y uso del abono',entry.snapshot.depositUsageHistory],['Próxima sesión',entry.snapshot.nextSession],['Registro normativo',entry.snapshot.regulatory],['Conversaciones',entry.snapshot.conversations],['Comprobantes y pago',{depositProof:entry.snapshot.depositProof,receipt:entry.snapshot.receipt,payment:entry.snapshot.payment,paid:entry.snapshot.paid}],['Registro completo de la sesión',entry.snapshot],['Crema y cuidados',{cream:entry.snapshot.cream,sentAt:entry.snapshot.careSentAt,receivedAt:entry.snapshot.careReceivedAt}]].map(([label,v])=>'<details style="padding:12px 0;border-bottom:1px solid #e0e4d9"><summary style="cursor:pointer;font-weight:600">'+label+'</summary>'+displaySnapshot(v)+'</details>').join(''):'<p>Aún no hay cambios compartidos desde los perfiles de este panel. Los archivos de prueba anteriores conservan su almacenamiento independiente.</p>')+'</section>'}
 render=function(){if(sessionRole!=='Administrador')return;baseRender();initGlobalChat();
-loadSupabaseConfig().then(initSupabase);
-initGlobalChat();document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
+// Initialize Supabase after CDN loads
+function initSupabaseWhenReady() {
+  if (window.supabase) {
+    initSupabase().then(initGlobalChat);
+  } else {
+    setTimeout(initSupabaseWhenReady, 50);
+  }
+}
+
+loadSupabaseConfig().then(initSupabaseWhenReady);document.querySelectorAll('.profile-switcher').forEach(x=>x.remove());ensureHubBar();if(selected&&selected!=='new'){caseId=selected;ensureHubBar();document.getElementById('main').insertAdjacentHTML('afterbegin',adminSessionSummary(selected));document.getElementById('main').insertAdjacentHTML('beforeend',teamReview(selected)+productSalesReview(selected))}};switchPanelProfile=function(role){if(role==='Cliente')enterRole(role);else authPrompt(role)};const params=new URLSearchParams(location.search);if(params.get('cliente'))caseId=params.get('cliente');if(getKeys().Administrador&&rememberAdminOnReload()&&performance.getEntriesByType('navigation')[0]?.type==='reload'){adminAuthorized=true;enterRole('Administrador')}else{showLanding();if(!getKeys().Administrador)authPrompt('Administrador');}
 })();
 </script><script>(function(){
 const byClientName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es',{sensitivity:'base'});const originalActive=active;active=function(){return originalActive().sort(byClientName)};const originalFilter=filterClients;filterClients=function(){db.clients.sort(byClientName);originalFilter()};
