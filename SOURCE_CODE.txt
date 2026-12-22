@@ -101,160 +101,23 @@ async function initSupabase() {
 
 // Migrate localStorage data to Supabase (one-time)
 async function migrateLocalStorageToSupabase() {
-  const migrated = localStorage.getItem('tattoolab-supabase-migrated');
-  if (migrated) return;
-  
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE));
-    if (!stored || !Array.isArray(stored.clients)) return;
-    
-    console.log('Migrating localStorage to Supabase...');
-    
-    // Migrate clients
-    if (stored.clients.length > 0) {
-      const { error } = await supabaseClient.from('clients').upsert(
-        stored.clients.map(c => ({
-          id: c.id,
-          name: c.name,
-          phone: c.phone,
-          email: c.email,
-          zone: c.zone,
-          project: c.project,
-          birthdate: c.birthdate,
-          notes: c.notes,
-          archived: c.archived,
-          created_at: c.created_at,
-          updated_at: c.updated_at,
-          deposit_reported_clp: c.deposit?.reportedCLP,
-          deposit_verified: c.deposit?.verified,
-          appointment_date: c.appointment?.date,
-          appointment_start: c.appointment?.start,
-          appointment_end: c.appointment?.end,
-          appointment_status: c.appointment?.status,
-          appointment_confirmed: c.appointment?.confirmed,
-          pricing: c.pricing,
-          group_id: c.groupId
-        })), { onConflict: 'id' }
-      );
-      if (error) console.warn('Client migration error:', error);
-    }
-    
-    // Migrate groups
-    if (stored.groups && stored.groups.length > 0) {
-      const { error } = await supabaseClient.from('groups').upsert(
-        stored.groups.map(g => ({
-          id: g.id,
-          name: g.name,
-          price_per_tattoo_clp: g.pricePerTattooCLP,
-          identified_client_ids: g.identifiedClientIds
-        })), { onConflict: 'id' }
-      );
-      if (error) console.warn('Group migration error:', error);
-    }
-    
-    // Migrate financial movements
-    if (stored.financeWorkbook) {
-      // ... migrate finance data
-    }
-    
-    // Migrate income history
-    if (stored.incomeHistory && stored.incomeHistory.length > 0) {
-      const { error } = await supabaseClient.from('income_history').upsert(
-        stored.incomeHistory.map(i => ({
-          id: i.id,
-          date: i.date,
-          method: i.method,
-          amount: i.amount,
-          category: i.category,
-          subcategory: i.subcategory,
-          client_id: i.clientId,
-          session_id: i.sessionId,
-          product_id: i.productId,
-          description: i.description,
-          created_at: i.createdAt
-        })), { onConflict: 'id' }
-      );
-      if (error) console.warn('Income migration error:', error);
-    }
-    
-    // Migrate products
-    if (stored.products && stored.products.length > 0) {
-      const { error } = await supabaseClient.from('products').upsert(
-        stored.products.map(p => ({
-          id: p.id,
-          name: p.name,
-          category: p.category,
-          price_clp: p.priceCLP,
-          cost_clp: p.costCLP,
-          stock: p.stock,
-          active: p.active
-        })), { onConflict: 'id' }
-      );
-      if (error) console.warn('Product migration error:', error);
-    }
-    
-    // Migrate sessions
-    if (stored.sessions && stored.sessions.length > 0) {
-      const { error } = await supabaseClient.from('sessions').upsert(
-        stored.sessions.map(s => ({
-          id: s.id,
-          client_id: s.clientId,
-          date: s.date,
-          start_time: s.startTime,
-          end_time: s.endTime,
-          artist: s.artist,
-          status: s.status,
-          deposit_clp: s.depositCLP,
-          deposit_verified: s.depositVerified,
-          total_price_clp: s.totalPriceCLP,
-          products: s.products,
-          notes: s.notes,
-          created_at: s.createdAt,
-          updated_at: s.updatedAt
-        })), { onConflict: 'id' }
-      );
-      if (error) console.warn('Session migration error:', error);
-    }
-    
-    // Migrate Money Manager
-    if (stored.moneyManager) {
-      if (stored.moneyManager.accounts && stored.moneyManager.accounts.length > 0) {
-        const { error } = await supabaseClient.from('mm_accounts').upsert(
-          stored.moneyManager.accounts.map(a => ({
-            id: a.id,
-            name: a.name,
-            type: a.type,
-            balance: a.balance,
-            color: a.color,
-            order_index: a.orderIndex
-          })), { onConflict: 'id' }
-        );
-        if (error) console.warn('MM accounts migration error:', error);
-      }
-      if (stored.moneyManager.transactions && stored.moneyManager.transactions.length > 0) {
-        const { error } = await supabaseClient.from('mm_transactions').upsert(
-          stored.moneyManager.transactions.map(t => ({
-            id: t.id,
-            account_id: t.accountId,
-            date: t.date,
-            description: t.description,
-            type: t.type,
-            amount: t.amount,
-            category: t.category,
-            subcategory: t.subcategory,
-            reference: t.reference
-          })), { onConflict: 'id' }
-        );
-        if (error) console.warn('MM transactions migration error:', error);
-      }
-    }
-    
+  if (localStorage.getItem('tattoolab-supabase-migrated')) return;
+  let stored;
+  try { stored = JSON.parse(localStorage.getItem(STORAGE)); } catch (e) { return; }
+  if (!stored || !Array.isArray(stored.clients) || !stored.clients.length) {
     localStorage.setItem('tattoolab-supabase-migrated', 'true');
-    console.log('Migration complete');
-    toast('Datos migrados a Supabase');
-  } catch (e) {
-    console.error('Migration failed:', e);
+    return;
   }
+  // Only clients are migrated for now; other tables stay in the browser until their schema is finalized.
+  const rows = stored.clients.map(clientRow);
+  const { error } = await supabaseClient.from('clients').upsert(rows, { onConflict: 'id' });
+  if (error) {
+    console.error('Client migration error:', error.message || error);
+    toast('Migración de clientes pendiente: ' + (error.message || 'error desconocido'));
+    return; // flag not set: retried on next load
+  }
+  localStorage.setItem('tattoolab-supabase-migrated', 'true');
+  console.log('Migrated ' + rows.length + ' clients to Supabase');
 }
 
 // Supabase-based data access functions
