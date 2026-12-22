@@ -64,7 +64,7 @@ async function loadSupabaseConfig() {
     console.warn('Supabase config load failed:', e);
   }
 }
-let supabase = null;
+let supabaseClient = null;
 let supabaseReady = false;
 
 async function initSupabase() {
@@ -74,10 +74,10 @@ async function initSupabase() {
     return;
   }
   if (typeof window !== 'undefined' && window.supabase) {
-    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    supabaseClient = window.supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     // Test connection
     try {
-      const { error } = await supabase.from('clients').select('id').limit(1);
+      const { error } = await supabaseClient.from('clients').select('id').limit(1);
       if (!error) {
         supabaseReady = true;
         console.log('Supabase connected');
@@ -106,7 +106,7 @@ async function migrateLocalStorageToSupabase() {
     
     // Migrate clients
     if (stored.clients.length > 0) {
-      const { error } = await supabase.from('clients').upsert(
+      const { error } = await supabaseClient.from('clients').upsert(
         stored.clients.map(c => ({
           id: c.id,
           name: c.name,
@@ -135,7 +135,7 @@ async function migrateLocalStorageToSupabase() {
     
     // Migrate groups
     if (stored.groups && stored.groups.length > 0) {
-      const { error } = await supabase.from('groups').upsert(
+      const { error } = await supabaseClient.from('groups').upsert(
         stored.groups.map(g => ({
           id: g.id,
           name: g.name,
@@ -153,7 +153,7 @@ async function migrateLocalStorageToSupabase() {
     
     // Migrate income history
     if (stored.incomeHistory && stored.incomeHistory.length > 0) {
-      const { error } = await supabase.from('income_history').upsert(
+      const { error } = await supabaseClient.from('income_history').upsert(
         stored.incomeHistory.map(i => ({
           id: i.id,
           date: i.date,
@@ -173,7 +173,7 @@ async function migrateLocalStorageToSupabase() {
     
     // Migrate products
     if (stored.products && stored.products.length > 0) {
-      const { error } = await supabase.from('products').upsert(
+      const { error } = await supabaseClient.from('products').upsert(
         stored.products.map(p => ({
           id: p.id,
           name: p.name,
@@ -189,7 +189,7 @@ async function migrateLocalStorageToSupabase() {
     
     // Migrate sessions
     if (stored.sessions && stored.sessions.length > 0) {
-      const { error } = await supabase.from('sessions').upsert(
+      const { error } = await supabaseClient.from('sessions').upsert(
         stored.sessions.map(s => ({
           id: s.id,
           client_id: s.clientId,
@@ -213,7 +213,7 @@ async function migrateLocalStorageToSupabase() {
     // Migrate Money Manager
     if (stored.moneyManager) {
       if (stored.moneyManager.accounts && stored.moneyManager.accounts.length > 0) {
-        const { error } = await supabase.from('mm_accounts').upsert(
+        const { error } = await supabaseClient.from('mm_accounts').upsert(
           stored.moneyManager.accounts.map(a => ({
             id: a.id,
             name: a.name,
@@ -226,7 +226,7 @@ async function migrateLocalStorageToSupabase() {
         if (error) console.warn('MM accounts migration error:', error);
       }
       if (stored.moneyManager.transactions && stored.moneyManager.transactions.length > 0) {
-        const { error } = await supabase.from('mm_transactions').upsert(
+        const { error } = await supabaseClient.from('mm_transactions').upsert(
           stored.moneyManager.transactions.map(t => ({
             id: t.id,
             account_id: t.accountId,
@@ -255,105 +255,105 @@ async function migrateLocalStorageToSupabase() {
 const dbSupabase = {
   async getClients() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('clients').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabaseClient.from('clients').select('*').order('created_at', { ascending: false });
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertClient(client) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('clients').upsert(client, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('clients').upsert(client, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Cliente guardado en Supabase');
   },
   
   async deleteClient(id) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('clients').delete().eq('id', id);
+    const { error } = await supabaseClient.from('clients').delete().eq('id', id);
     if (error) { console.error(error); throw error; }
     toast('Cliente eliminado');
   },
   
   async getFinancialMovements() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('financial_movements').select('*').order('date', { ascending: false });
+    const { data, error } = await supabaseClient.from('financial_movements').select('*').order('date', { ascending: false });
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertFinancialMovement(movement) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('financial_movements').upsert(movement, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('financial_movements').upsert(movement, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Movimiento guardado');
   },
   
   async getIncomeHistory() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('income_history').select('*').order('date', { ascending: false });
+    const { data, error } = await supabaseClient.from('income_history').select('*').order('date', { ascending: false });
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertIncome(income) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('income_history').upsert(income, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('income_history').upsert(income, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Ingreso guardado');
   },
   
   async getProducts() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('products').select('*').eq('active', true);
+    const { data, error } = await supabaseClient.from('products').select('*').eq('active', true);
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertProduct(product) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('products').upsert(product, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('products').upsert(product, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Producto guardado');
   },
   
   async getSessions() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('sessions').select('*').order('date', { ascending: false });
+    const { data, error } = await supabaseClient.from('sessions').select('*').order('date', { ascending: false });
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertSession(session) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('sessions').upsert(session, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('sessions').upsert(session, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Sesión guardada');
   },
   
   async getMMAccounts() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('mm_accounts').select('*').order('order_index');
+    const { data, error } = await supabaseClient.from('mm_accounts').select('*').order('order_index');
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertMMAccount(account) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('mm_accounts').upsert(account, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('mm_accounts').upsert(account, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Cuenta guardada');
   },
   
   async getMMTransactions() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabase.from('mm_transactions').select('*').order('date', { ascending: false });
+    const { data, error } = await supabaseClient.from('mm_transactions').select('*').order('date', { ascending: false });
     if (error) { console.error(error); return []; }
     return data;
   },
   
   async upsertMMTransaction(transaction) {
     if (!supabaseReady) return;
-    const { error } = await supabase.from('mm_transactions').upsert(transaction, { onConflict: 'id' });
+    const { error } = await supabaseClient.from('mm_transactions').upsert(transaction, { onConflict: 'id' });
     if (error) { console.error(error); throw error; }
     toast('Transacción guardada');
   }
