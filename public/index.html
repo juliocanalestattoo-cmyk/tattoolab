@@ -90,6 +90,7 @@ async function initSupabase() {
         supabaseReady = true;
         console.log('Supabase connected');
         await migrateLocalStorageToSupabase();
+        await loadClientsFromSupabase();
       } else {
         console.warn('Supabase connection failed:', error);
       }
@@ -120,13 +121,32 @@ async function migrateLocalStorageToSupabase() {
   console.log('Migrated ' + rows.length + ' clients to Supabase');
 }
 
+// Pull clients from Supabase (source of truth) and merge into the app.
+// Local-only clients are uploaded so nothing created in this browser is lost.
+async function loadClientsFromSupabase() {
+  const remote = await dbSupabase.getClients();
+  const remoteIds = new Set(remote.map(c => String(c.id)));
+  const localOnly = (db.clients || []).filter(c => !remoteIds.has(String(c.id)));
+  if (localOnly.length) {
+    const { error } = await supabaseClient.from('clients').upsert(localOnly.map(clientRow), { onConflict: 'id' });
+    if (error) { console.error('Client upload error:', error.message); return; }
+  }
+  const byId = new Map();
+  (db.clients || []).forEach(c => byId.set(String(c.id), c));
+  remote.forEach(c => byId.set(String(c.id), c));
+  db.clients = [...byId.values()];
+  localStorage.setItem(STORAGE, JSON.stringify(db));
+  if (typeof render === 'function') render();
+  console.log('Clients loaded from Supabase:', remote.length, 'uploaded:', localOnly.length);
+}
+
 // Supabase-based data access functions
 const dbSupabase = {
   async getClients() {
     if (!supabaseReady) return [];
-    const { data, error } = await supabaseClient.from('clients').select('*').order('created_at', { ascending: false });
+    const { data, error } = await supabaseClient.from('clients').select('data').order('updated_at', { ascending: false });
     if (error) { console.error(error); return []; }
-    return data;
+    return (data || []).map(r => r.data);
   },
   
   async upsertClient(client) {
