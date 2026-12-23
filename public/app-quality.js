@@ -160,3 +160,129 @@ async function mmAsk(){
  finally{clearTimeout(timer);thinking.remove();tattooAskBusy=false;chat.scrollTop=chat.scrollHeight;}
 }
 const tattooInitialChat=$('mm-chat-modal');if(tattooInitialChat){tattooInitialChat.style.display='none';mmChatOpen=false;}
+
+/* Private Supabase client access. The server policy is the authorization boundary.
+   Never bulk-upload local records on connection; remote versions win by ID. */
+(function () {
+  let control, dialog, connecting = false;
+  function status(text) {
+    if (control) control.textContent = text;
+  }
+  function mountControl() {
+    if (control && control.isConnected) return;
+    const host = document.querySelector('.sidebar .user') || document.querySelector('.sidebar');
+    if (!host) return;
+    control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'btn';
+    control.style.cssText = 'display:block;width:100%;margin-top:10px;font-size:12px';
+    control.textContent = 'Conectar clientes';
+    control.onclick = () => showConnectionDialog();
+    host.appendChild(control);
+  }
+  async function pullPrivateClients() {
+    if (!supabaseClient) throw Error('La conexión no está disponible.');
+    const {data: userResult, error: userError} = await supabaseClient.auth.getUser();
+    if (userError || !userResult?.user) throw Error('Inicia sesión en tu cuenta privada.');
+    const {data, error} = await supabaseClient.from('clients').select('data').order('updated_at', {ascending:false});
+    if (error) throw error;
+    if (!Array.isArray(data) || !data.length) throw Error('No hay fichas accesibles para esta cuenta.');
+    const records = data.map(row => row.data);
+    if (records.some(c => !c || typeof c.id !== 'string' || typeof c.name !== 'string')) throw Error('Las fichas remotas no tienen el formato esperado.');
+    const merged = new Map((db.clients || []).map(c => [String(c.id), c]));
+    records.forEach(c => merged.set(String(c.id), c));
+    const next = {...db, clients:[...merged.values()]};
+    localStorage.setItem(STORAGE, JSON.stringify(next));
+    db = next;
+    supabaseReady = true;
+    status('Clientes sincronizados');
+    if (typeof render === 'function') render();
+    mountControl();
+    status('Clientes sincronizados');
+    return records.length;
+  }
+  function showConnectionDialog() {
+    if (dialog?.open) return;
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.style.cssText = 'border:1px solid #e0e4d9;border-radius:14px;padding:24px;max-width:420px;width:calc(100% - 32px);color:#252922;background:white';
+      dialog.innerHTML = '<h2 style="margin-top:0">Acceso privado a clientes</h2><p>Usa el correo y la contraseña de tu cuenta TattooLab.</p><form><label style="display:block;margin-top:12px">Correo electrónico<input name="email" type="email" autocomplete="username" required style="display:block;width:100%;margin-top:5px"></label><label style="display:block;margin-top:12px">Contraseña<input name="password" type="password" autocomplete="current-password" required style="display:block;width:100%;margin-top:5px"></label><p role="status" aria-live="polite"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" type="submit">Conectar</button><button class="btn" type="button" data-close>Cerrar</button></div></form><div data-connected hidden><p role="status">La conexión privada está activa.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" type="button" data-refresh>Actualizar clientes</button><button class="btn" type="button" data-signout>Desconectar</button><button class="btn" type="button" data-close>Cerrar</button></div></div>';
+      document.body.appendChild(dialog);
+      const form = dialog.querySelector('form');
+      const message = form.querySelector('[role=status]');
+      const submit = form.querySelector('button[type=submit]');
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (connecting) return;
+        if (!supabaseClient) {message.textContent='Conexión no disponible. Recarga la página e inténtalo de nuevo.';return;}
+        connecting = true;
+        submit.disabled = true;
+        message.textContent = 'Conectando…';
+        try {
+          const {error} = await supabaseClient.auth.signInWithPassword({email:form.elements.email.value.trim(),password:form.elements.password.value});
+          form.elements.password.value = '';
+          if (error) throw error;
+          await pullPrivateClients();
+          dialog.close();
+          toast('Clientes sincronizados con Supabase.');
+        } catch {
+          supabaseReady = false;
+          message.textContent = 'No se pudo conectar. Comprueba tus credenciales y permisos.';
+        } finally {
+          connecting = false;
+          submit.disabled = false;
+          form.elements.password.value = '';
+        }
+      };
+      dialog.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dialog.close());
+      dialog.addEventListener('close', () => {form.elements.password.value = '';});
+      dialog.querySelector('[data-refresh]').onclick = async () => {
+        if (connecting) return;
+        connecting = true;
+        const feedback = dialog.querySelector('[data-connected] [role=status]');
+        feedback.textContent = 'Actualizando…';
+        try {const count=await pullPrivateClients();feedback.textContent=count+' fichas verificadas.';}
+        catch {supabaseReady=false;status('Conectar clientes');feedback.textContent='No se pudo actualizar. Vuelve a iniciar sesión.';}
+        finally {connecting=false;}
+      };
+      dialog.querySelector('[data-signout]').onclick = async () => {
+        if (!supabaseClient || connecting) return;
+        const {error} = await supabaseClient.auth.signOut();
+        if(error){dialog.querySelector('[data-connected] [role=status]').textContent='No fue posible cerrar la sesión.';return;}
+        supabaseReady=false;
+        status('Conectar clientes');
+        dialog.close();
+      };
+    }
+    dialog.querySelector('form').hidden=!!supabaseReady;
+    dialog.querySelector('[data-connected]').hidden=!supabaseReady;
+    dialog.showModal();
+  }
+  // Called by the existing application boot after the bundled Supabase library loads.
+  initSupabase = async function () {
+    supabaseReady = false;
+    mountControl();
+    await loadSupabaseConfig();
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY || typeof window.supabase?.createClient !== 'function') {
+      status('Conexión no disponible');
+      return;
+    }
+    if (!supabaseClient) {
+      supabaseClient = window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+      supabaseClient.auth.onAuthStateChange((event) => {
+        if (event==='SIGNED_OUT') {supabaseReady=false;status('Conectar clientes');}
+      });
+    }
+    try {
+      const {data, error} = await supabaseClient.auth.getSession();
+      if (error || !data.session) return;
+      await pullPrivateClients();
+    } catch {
+      supabaseReady=false;
+      status('Conectar clientes');
+    }
+  };
+  // Disable the legacy anonymous migration and the automatic upload on startup.
+  migrateLocalStorageToSupabase = async function () {};
+  loadClientsFromSupabase = pullPrivateClients;
+})();
