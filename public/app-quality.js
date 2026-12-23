@@ -258,6 +258,46 @@ const tattooInitialChat=$('mm-chat-modal');if(tattooInitialChat){tattooInitialCh
     dialog.querySelector('[data-connected]').hidden=!supabaseReady;
     dialog.showModal();
   }
+  // A valid Supabase recovery session permits the owner to choose a new password.
+  let recoveryPending = new URLSearchParams(location.hash.slice(1)).get('type') === 'recovery';
+  let recoveryDialog;
+  function showRecoveryDialog() {
+    if (recoveryDialog?.open) return;
+    supabaseReady = false;
+    if (!recoveryDialog) {
+      recoveryDialog=document.createElement('dialog');
+      recoveryDialog.style.cssText='border:1px solid #e0e4d9;border-radius:14px;padding:24px;max-width:420px;width:calc(100% - 32px);color:#252922;background:white';
+      recoveryDialog.innerHTML='<h2 style="margin-top:0">Restablecer contraseña de TattooLab</h2><p>Elige una nueva contraseña para tu cuenta privada de clientes.</p><form><label style="display:block;margin-top:12px">Nueva contraseña<input name="newPassword" type="password" minlength="12" required autocomplete="new-password" style="display:block;width:100%;margin-top:5px"></label><label style="display:block;margin-top:12px">Repetir contraseña<input name="repeatPassword" type="password" minlength="12" required autocomplete="new-password" style="display:block;width:100%;margin-top:5px"></label><p role="status" aria-live="polite"></p><button class="btn dark" type="submit">Guardar nueva contraseña</button> <button class="btn" type="button" data-cancel>Cancelar</button></form>';
+      document.body.appendChild(recoveryDialog);
+      const form=recoveryDialog.querySelector('form');
+      const message=form.querySelector('[role=status]');
+      const submit=form.querySelector('button[type=submit]');
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(form.elements.newPassword.value!==form.elements.repeatPassword.value){message.textContent='Las contraseñas no coinciden.';return;}
+        submit.disabled=true;
+        try {
+          const {data,error:sessionError}=await supabaseClient.auth.getSession();
+          if(sessionError||!data.session)throw Error('El enlace de recuperación expiró.');
+          const {error}=await supabaseClient.auth.updateUser({password:form.elements.newPassword.value});
+          if(error)throw error;
+          form.reset();
+          recoveryPending=false;
+          await supabaseClient.auth.signOut();
+          supabaseReady=false;
+          recoveryDialog.close();
+          status('Conectar clientes');
+          toast('Contraseña actualizada. Inicia sesión con tu nueva clave.');
+          window.alert('Contraseña actualizada correctamente. Ya puedes conectar tus clientes con la nueva contraseña.');
+        } catch(error) {message.textContent='No se pudo cambiar la contraseña. Comprueba que el enlace siga vigente y que la clave cumpla los requisitos.';}
+        finally {submit.disabled=false;}
+      };
+      const cancel=async()=>{recoveryPending=false;form.reset();await supabaseClient.auth.signOut();supabaseReady=false;recoveryDialog.close();};
+      form.querySelector('[data-cancel]').onclick=cancel;
+      recoveryDialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
+    }
+    recoveryDialog.showModal();
+  }
   // Called by the existing application boot after the bundled Supabase library loads.
   initSupabase = async function () {
     supabaseReady = false;
@@ -270,12 +310,14 @@ const tattooInitialChat=$('mm-chat-modal');if(tattooInitialChat){tattooInitialCh
     if (!supabaseClient) {
       supabaseClient = window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
       supabaseClient.auth.onAuthStateChange((event) => {
+        if (event==='PASSWORD_RECOVERY') {recoveryPending=true;setTimeout(showRecoveryDialog,0);}
         if (event==='SIGNED_OUT') {supabaseReady=false;status('Conectar clientes');}
       });
     }
     try {
       const {data, error} = await supabaseClient.auth.getSession();
       if (error || !data.session) return;
+      if (recoveryPending) {showRecoveryDialog();return;}
       await pullPrivateClients();
     } catch {
       supabaseReady=false;
