@@ -198,6 +198,72 @@ function mmChartsHTML(accounts,txns){
  return '<section class="panel"><h2>Breakdown</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px"><div><h3>Mis cuentas</h3>'+chart([{name:'Saldos positivos',value:misCuentas.positive},{name:'Saldos negativos',value:misCuentas.negative}])+'</div><div><h3>Empresas</h3>'+chart(Object.entries(empresas.subgroups).flatMap(([name,values])=>[{name:name+' ingresos',value:values.income},{name:name+' egresos',value:values.expense}]))+'</div></div></section>';
 }
 // The existing local SVG chart renderer updates these hosts without a CDN.
+
+/* Save validated identification from an accepted client-form draft to its
+   administrative record, without waiting for the final consent submission. */
+(function tattooSaveValidatedIdentity() {
+  const saving = new Map(), pending = new Map();
+  const canonical = value => String(value || '').replace(/[^0-9k]/gi, '').toUpperCase();
+  function valid(value) {
+    const r = canonical(value);
+    if (!/^\d{7,8}[\dK]$/.test(r)) return false;
+    let sum = 0;
+    for (let i = 0; i < r.length - 1; i++) sum += Number(r[r.length - 2 - i]) * (2 + i % 6);
+    const n = 11 - sum % 11;
+    return r.at(-1) === (n === 11 ? '0' : n === 10 ? 'K' : String(n));
+  }
+  function feedback(frame, text) {
+    if (document.getElementById('hub-case-frame') !== frame) return;
+    const status = frame.contentDocument?.getElementById('save-state');
+    if (status) status.textContent = text;
+  }
+  async function synchronize(id, rut, frame) {
+    if (!supabaseReady || !supabaseClient) return;
+    if (saving.has(id)) return;
+    saving.set(id, true);
+    try {
+      const {data: row, error} = await supabaseClient.from('clients').select('data,updated_at').eq('id',id).maybeSingle();
+      if (error || !row?.data || row.data.id !== id) throw Error('No se pudo verificar la ficha remota');
+      if (valid(row.data.rut) && canonical(row.data.rut) !== canonical(rut)) throw Error('El RUT remoto es distinto');
+      if (canonical(row.data.rut) !== canonical(rut) || !row.data.nationality) {
+        const data = {...row.data, rut, nationality:row.data.nationality || 'Chilena'};
+        const {data: saved, error: writeError} = await supabaseClient.from('clients')
+          .update({data, updated_at:new Date().toISOString()}).eq('id',id)
+          .eq('updated_at',row.updated_at).select('id').maybeSingle();
+        if (writeError || !saved) throw Error('No se pudo confirmar la actualización');
+      }
+      pending.delete(id);
+      feedback(frame, 'Identificación guardada en Supabase / Identification saved');
+    } catch {
+      feedback(frame, 'Identificación guardada localmente. Sincronización pendiente; revisa la conexión.');
+    } finally { saving.delete(id); }
+  }
+  const originalPersist = persist;
+  persist = function() {
+    const frame = document.getElementById('hub-case-frame');
+    const id = document.getElementById('hub-client')?.value;
+    const record = id && db.clients.find(c => c.id === id);
+    const saved = id && db.sessionRecords?.[id];
+    const value = saved?.snapshot?.submitted ? saved.snapshot?.clinical : saved?.snapshot?.clinicalDraft;
+    if (!frame || !record || saved?.actor !== 'Cliente' ||
+        pendingAuditAction !== 'Datos guardados por Cliente: ' + record.name ||
+        !value || value.nationality !== 'Chilena' || !valid(value.document)) {
+      return originalPersist.apply(this, arguments);
+    }
+    const rut = String(value.document).trim();
+    if (valid(record.rut) && canonical(record.rut) !== canonical(rut)) return originalPersist.apply(this, arguments);
+    const oldRut = record.rut, oldNationality = record.nationality;
+    const changed = canonical(oldRut) !== canonical(rut) || !oldNationality;
+    if (changed) { record.rut = rut; record.nationality = oldNationality || 'Chilena'; }
+    const ok = originalPersist.apply(this, arguments);
+    if (!ok) { record.rut = oldRut; record.nationality = oldNationality; return ok; }
+    if (changed) pending.set(id,rut);
+    if (pending.has(id)) synchronize(id,pending.get(id),frame);
+    return ok;
+  };
+})();
+
+
 function initCharts(){}
 
 function mmGlobalContext(){
