@@ -463,3 +463,168 @@ const tattooInitialChat=$('mm-chat-modal');if(tattooInitialChat){tattooInitialCh
   migrateLocalStorageToSupabase = async function () {};
   loadClientsFromSupabase = pullPrivateClients;
 })();
+
+
+/* Private calendar identification importer: the chosen ICS files are parsed
+   in this browser; only confirmed missing RUT fields are written to clients. */
+(function tattooCalendarRutImport() {
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const phone = v => {const p=String(v||'').replace(/\D/g,'');return /^569\d{8}$/.test(p)?p.slice(2):p;};
+  const email = v => (String(v||'').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]||'').toLowerCase();
+  function validRut(value) {
+    const r=String(value||'').replace(/[.\s-]/g,'').toUpperCase();
+    if(!/^\d{7,8}[\dK]$/.test(r))return '';
+    let sum=0;for(let i=0;i<r.length-1;i++)sum+=Number(r[r.length-2-i])*(2+i%6);
+    const n=11-sum%11;
+    return r.at(-1)===(n===11?'0':n===10?'K':String(n))?r.slice(0,-1)+'-'+r.at(-1):'';
+  }
+  function decode(v) {
+    return String(v||'').replace(/\\([nN,;\\])/g,(_,c)=>/[nN]/.test(c)?'\n':c)
+      .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi,'\n').replace(/<[^>]*>/g,'')
+      .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/\*\*/g,'');
+  }
+  function field(text,label) {
+    const re=new RegExp('^\\s*(?:\\d+\\s*[.)-]\\s*)?(?:'+label+')\\s*:\\s*(.+)$','im');
+    return re.exec(text)?.[1]?.trim()||'';
+  }
+  function parseEvents(text) {
+    const unfolded=String(text).replace(/\r?\n[ \t]/g,'');
+    if(!/BEGIN:VCALENDAR/i.test(unfolded))throw Error('Selecciona archivos .ics exportados de Google Calendar.');
+    const events=[];
+    for(const part of unfolded.split(/(?:^|\r?\n)BEGIN:VEVENT(?:\r?\n|$)/i).slice(1)){
+      const block=part.split(/\r?\nEND:VEVENT/i)[0];
+      if(/^STATUS:CANCELLED\s*$/im.test(block))continue;
+      const desc=decode(/^DESCRIPTION(?:;[^:\r\n]*)?:(.*)$/im.exec(block)?.[1]||'');
+      const title=decode(/^SUMMARY(?:;[^:\r\n]*)?:(.*)$/im.exec(block)?.[1]||'');
+      if(!/\b(tattoo|tatuaje|tatuar|tattoos|tatuado|tatuadora?|tatuador)\b/i.test(desc+' '+title))continue;
+      const name=field(desc,'Nombre(?:\\s+completo|\\s+y\\s+apellido[s]?)?');
+      const rawRut=field(desc,'R\\.?U\\.?T\\.?|RUN');
+      if(!name||!rawRut)continue;
+      const rut=validRut(rawRut);
+      const p=phone(field(desc,'Celular|Tel[eé]fono(?:\\s+personal)?|M[oó]vil|WhatsApp'));
+      const e=email(field(desc,'Correo(?:\\s+electr[oó]nico)?|E-?mail'));
+      events.push({name:norm(name),rut,phone:p,email:e});
+    }
+    return events;
+  }
+  function matches(c,event) {
+    if(norm(c.name)!==event.name)return false;
+    const p=phone(c.phone),e=email(c.email);
+    const samePhone=!!p&&!!event.phone&&p===event.phone;
+    const sameEmail=!!e&&!!event.email&&e===event.email;
+    return (samePhone||sameEmail)&&(!p||!event.phone||samePhone)&&(!e||!event.email||sameEmail);
+  }
+  function plan(events,rows) {
+    const stats={events:events.length,invalid:0,unmatched:0,already:0,conflict:0};
+    const chosen=new Map(),ambiguous=new Set(),rutOwners=new Map();
+    for(const row of rows){
+      const r=validRut(row.data?.rut);if(!r)continue;
+      if(!rutOwners.has(r))rutOwners.set(r,new Set());rutOwners.get(r).add(row.id);
+    }
+    for(const event of events){
+      if(!event.rut){stats.invalid++;continue;}
+      const hits=rows.filter(row=>row.data&&matches(row.data,event));
+      if(hits.length!==1){stats.unmatched++;continue;}
+      const row=hits[0],existing=String(row.data.rut||'').trim();
+      if(existing){if(validRut(existing)===event.rut)stats.already++;else stats.conflict++;continue;}
+      const previous=chosen.get(row.id);
+      if(previous&&previous.rut!==event.rut)ambiguous.add(row.id);
+      else if(!previous)chosen.set(row.id,{id:row.id,rut:event.rut,event});
+      if(!rutOwners.has(event.rut))rutOwners.set(event.rut,new Set());
+      rutOwners.get(event.rut).add(row.id);
+    }
+    for(const [id,p] of chosen)if(ambiguous.has(id)||rutOwners.get(p.rut)?.size!==1){chosen.delete(id);stats.conflict++;}
+    return {stats,items:[...chosen.values()]};
+  }
+  // A Chilean RUT can belong to a foreign national. Show any already
+  // stored document without inventing or changing the client's nationality.
+  const previousToggle=toggleAdminRut;
+  function revealStoredRut(){
+    const field=document.getElementById('admin-rut-field'),input=document.getElementById('rut');
+    if(field&&input&&input.value.trim())field.hidden=false;
+  }
+  toggleAdminRut=function(){previousToggle.apply(this,arguments);revealStoredRut();};
+  let dialog,button,preview=[],busy=false;
+  const admin=()=>document.getElementById('hub-role')?.value==='Administrador';
+  function mount(){
+    const host=document.querySelector('.sidebar .user')||document.querySelector('.sidebar');
+    if(!host||!admin()) {if(button)button.hidden=true;return;}
+    revealStoredRut();
+    if(!button||!button.isConnected){button=document.createElement('button');button.type='button';button.className='btn';
+      button.style.cssText='display:block;width:100%;margin-top:10px;font-size:12px';button.textContent='Importar RUT del calendario';
+      button.onclick=open;host.appendChild(button);}
+    button.hidden=false;
+  }
+  async function authorized(){
+    if(!admin()||!supabaseReady||!supabaseClient)throw Error('Conecta primero tu cuenta privada de TattooLab.');
+    const {data,error}=await supabaseClient.auth.getUser();
+    if(error||!data?.user)throw Error('Inicia sesión en tu cuenta privada.');
+  }
+  async function clients(){
+    const result=[];
+    for(let offset=0;;offset+=500){
+      const {data,error}=await supabaseClient.from('clients').select('id,data,updated_at').order('id').range(offset,offset+499);
+      if(error)throw Error('No se pudieron comprobar las fichas remotas.');
+      if(!data?.length)break;
+      result.push(...data);if(data.length<500)break;
+    }
+    return result;
+  }
+  function open(){
+    if(!admin()||busy)return;
+    if(!dialog){
+      dialog=document.createElement('dialog');
+      dialog.style.cssText='border:1px solid #e0e4d9;border-radius:14px;padding:24px;max-width:480px;width:calc(100% - 32px);color:#252922;background:white';
+      dialog.innerHTML='<h2 style="margin-top:0">Importar RUT del calendario</h2><p>Extrae los archivos .ics de la exportación de Google Calendar y selecciónalos. Se analizarán aquí, sin subir el calendario completo.</p><label>Archivos de calendario <input type="file" accept=".ics,text/calendar" multiple style="display:block;margin:8px 0"></label><p role="status" aria-live="polite" style="white-space:pre-line"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-scan>Revisar coincidencias</button><button type="button" class="btn dark" data-apply disabled>Completar RUT vacíos</button><button type="button" class="btn" data-close>Cerrar</button></div>';
+      document.body.appendChild(dialog);
+      const input=dialog.querySelector('input'),status=dialog.querySelector('[role=status]'),scan=dialog.querySelector('[data-scan]'),apply=dialog.querySelector('[data-apply]'),close=dialog.querySelector('[data-close]');
+      const reset=()=>{preview=[];apply.disabled=true;status.textContent='';};
+      input.onchange=reset;
+      scan.onclick=async()=>{
+        if(busy)return;reset();busy=true;scan.disabled=true;input.disabled=true;close.disabled=true;
+        try{
+          await authorized();const files=[...input.files];
+          if(!files.length)throw Error('Selecciona al menos un archivo .ics.');
+          if(files.reduce((n,f)=>n+f.size,0)>100*1024*1024)throw Error('Selecciona un máximo de 100 MB por revisión.');
+          let events=[];
+          for(const file of files)events.push(...parseEvents(await file.text()));
+          const p=plan(events,await clients());preview=p.items;
+          status.textContent='RUT disponibles para completar: '+preview.length+'\nCitas con identificación: '+p.stats.events+'\nYa registrados: '+p.stats.already+'\nSin coincidencia única: '+p.stats.unmatched+'\nRUT inválidos: '+p.stats.invalid+'\nConflictos omitidos: '+p.stats.conflict+'\nNo se han cambiado datos.';
+          apply.disabled=!preview.length;
+        }catch(error){status.textContent=error.message||'No se pudo revisar el calendario.';}
+        finally{busy=false;scan.disabled=false;input.disabled=false;close.disabled=false;}
+      };
+      apply.onclick=async()=>{
+        if(busy||!preview.length)return;busy=true;apply.disabled=true;scan.disabled=true;input.disabled=true;close.disabled=true;
+        let done=0,skip=0,failed=0,total=preview.length;
+        try{
+          await authorized();const fresh=await clients();const byId=new Map(fresh.map(row=>[row.id,row]));
+          const owners=new Map();
+          for(const row of fresh){const r=validRut(row.data?.rut);if(r)owners.set(r,row.id);}
+          for(const item of preview){
+            const row=byId.get(item.id);
+            if(!row?.data||String(row.data.rut||'').trim()||!matches(row.data,item.event)||owners.has(item.rut)){skip++;continue;}
+            try{
+              const updated={...row.data,rut:item.rut};
+              const {data,error}=await supabaseClient.from('clients').update({data:updated,updated_at:new Date().toISOString()}).eq('id',item.id).eq('updated_at',row.updated_at).select('id').maybeSingle();
+              if(error||!data){failed++;continue;}
+              done++;owners.set(item.rut,item.id);
+              const local=db.clients.find(c=>c.id===item.id);if(local&&!String(local.rut||'').trim())local.rut=item.rut;
+            }catch{failed++;}
+            status.textContent='Guardando '+(done+skip+failed)+' de '+total+'…';
+          }
+          try{localStorage.setItem(STORAGE,JSON.stringify(db));}catch{}
+          if(typeof render==='function')render();
+          status.textContent='RUT incorporados y confirmados en Supabase: '+done+'\nOmitidos por cambios o conflictos: '+skip+'\nNo guardados: '+failed+'\nNo se crearon clientes ni se cambiaron otros campos.';
+        }catch(error){status.textContent='Guardados: '+done+'. '+(error.message||'No se pudo completar.');}
+        finally{preview=[];busy=false;input.value='';input.disabled=false;scan.disabled=false;close.disabled=false;apply.disabled=true;}
+      };
+      close.onclick=()=>{if(!busy)dialog.close();};
+      dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+      dialog.addEventListener('close',()=>{preview=[];input.value='';reset();});
+    }
+    dialog.showModal();
+  }
+  new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
+  window.addEventListener('change',mount);mount();
+})();
