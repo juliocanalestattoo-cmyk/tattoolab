@@ -1,3 +1,72 @@
+
+/* Reuse administrative identity and unfinished client-form data without
+   saving or changing a record merely by opening its form. */
+(function tattooRestoreClientIdentity() {
+  const attached = new WeakSet();
+  const nonempty = (...values) => values.find(v => typeof v === 'string' && v.trim()) || '';
+  const normalize = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const phoneValid = v => /^\+[1-9]\d{6,14}$/.test(String(v || '').replace(/[\s().-]/g, ''));
+  window.addEventListener('message', function(event) {
+    const frame = document.getElementById('hub-case-frame');
+    if (event.data?.kind !== 'tattoolab:ready' || !frame || event.source !== frame.contentWindow) return;
+    const child = frame.contentWindow;
+    try {
+      if (attached.has(child.document) || !child.document.getElementById('rut') ||
+          typeof child.selectNationality !== 'function' || typeof child.showStep !== 'function') return;
+      attached.add(child.document);
+      child.addEventListener('message', function restore(e) {
+        if (e.source !== window || e.data?.kind !== 'tattoolab:init' || e.data.role !== 'Cliente') return;
+        child.removeEventListener('message', restore);
+        const c = e.data.client || {}, s = e.data.snapshot || {};
+        if (s.submitted && s.clinical) return;
+        const d = s.clinicalDraft || {}, clinical = s.clinical || {};
+        let local = {};
+        try { local = JSON.parse(child.localStorage.getItem('tattoolab-ipad-draft-' + c.id)) || {}; } catch {}
+        const get = id => child.document.getElementById(id);
+        function fill(id, ...values) {
+          const el = get(id);
+          if (el && !String(el.value || '').trim()) {
+            const value = nonempty(...values);
+            if (value) el.value = value;
+          }
+        }
+        fill('name', local.name, d.name, clinical.name, c.name, s.clientName);
+        fill('email', local.email, d.email, clinical.email, c.email, s.clientEmail);
+        fill('phone', local.phone, d.phone, clinical.phone, c.phone, s.reservationPhone);
+        fill('birth', local.birth, d.birth, clinical.birth, c.birth, c.dateOfBirth);
+        fill('selectedArtist', local.selectedArtist, d.selectedArtist, clinical.selectedArtist, c.artist, c.appointment?.artist);
+        fill('commune', local.commune, d.commune, clinical.commune, c.clientAddress?.commune);
+        fill('address', local.address, d.address, clinical.address, c.clientAddress?.address);
+        for (const id of ['channel','mood','medicationDetail','allergyDetail','otherCondition','skinDetail','imagePermission'])
+          fill(id, local[id], d[id], clinical[id]);
+        const country = nonempty(local.country, d.country, clinical.country, c.clientAddress?.country);
+        if (country && !get('country')?.value && typeof child.fillCountries === 'function') child.fillCountries(country);
+        const city = nonempty(local.city, d.city, clinical.city, c.clientAddress?.city);
+        if (city && !get('city')?.value && typeof child.fillCities === 'function') child.fillCities(false, city);
+        fill('identity-phone', get('phone')?.value, c.phone);
+        const rut = get('rut');
+        if (rut && typeof child.validRut === 'function' && !child.validRut(rut.value)) {
+          const valid = [local.document, d.document, clinical.document, c.rut].find(v => typeof v === 'string' && child.validRut(v));
+          if (valid) rut.value = valid;
+        }
+        const nation = normalize(nonempty(local.nationality, d.nationality, clinical.nationality, c.nationality));
+        const isChile = ['chile','chilena','chileno'].includes(nation);
+        const isForeign = ['extranjero','extranjera','foreign'].includes(nation);
+        if (!isChile && !isForeign) return; // do not guess nationality
+        // selectNationality normally saves a draft. Disable only that save
+        // while restoring existing data; user actions retain normal saving.
+        const save = child.saveDraft;
+        if (typeof save !== 'function') return;
+        try {
+          child.saveDraft = function() {};
+          child.selectNationality(isChile ? 'Chilena' : 'Extranjero');
+          if (isChile && rut && child.validRut(rut.value)) child.showStep(2);
+          else if (isForeign && phoneValid(get('identity-phone')?.value)) child.showStep(2);
+        } finally { child.saveDraft = save; }
+      });
+    } catch { /* the original form remains usable if unavailable */ }
+  }, true);
+})();
 /* Regression fixes for local registry backups and Money Manager workflows. */
 function tattooPlainObject(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
 function tattooMergeMissing(current,incoming,atomic=false){
